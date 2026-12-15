@@ -1,5 +1,6 @@
 import * as p from "path";
 import { promises as fs, constants as fsConstants, PathLike } from "fs";
+import { randomUUID } from "crypto";
 import { IBase, IBaseChild, isIBaseChild, JSONObject } from "../data/models/interfaces";
 import { Group } from "../data/models/group";
 import { Sound } from "../data/models/sound";
@@ -13,6 +14,10 @@ export default class Utils {
 		for (const item of source) {
 			yield callback(item);
 		}
+	}
+
+	static arraysEqual<T>(a: readonly T[], b: readonly T[]): boolean {
+		return a.length === b.length && a.every((x, i) => x === b[i]);
 	}
 
 	static getNameFromFile(path: string): string {
@@ -89,3 +94,43 @@ export function getHierarchy(child: IBase): UuidHierarchy {
 		return new UuidHierarchy(child.getUuid());
 	}
 }
+
+/** Deep-copies a savable object tree, replacing every uuid with a newly generated one.
+ * Used when copying playables so the copy does not share identity or state with the original. */
+export function withFreshUuids(data: JSONObject): JSONObject {
+	const copy: JSONObject = {};
+	for (const key of Object.keys(data)) {
+		const value = data[key];
+		if (key === "uuid") {
+			copy[key] = randomUUID();
+		} else if (Array.isArray(value)) {
+			copy[key] = value.map((item: unknown) =>
+				typeof item === "object" && item !== null ? withFreshUuids(item as JSONObject) : item
+			);
+		} else if (typeof value === "object" && value !== null) {
+			copy[key] = withFreshUuids(value as JSONObject);
+		} else {
+			copy[key] = value;
+		}
+	}
+	return copy;
+}
+
+/** Replaces duplicated uuids inside parsed save/package data with fresh ones, keeping every node unique. */
+export function dedupeUuids(data: unknown, seen: Set<string> = new Set<string>()): void {
+	if (Array.isArray(data)) {
+		for (const item of data) dedupeUuids(item, seen);
+	} else if (typeof data === "object" && data !== null) {
+		const obj = data as JSONObject;
+		const uuid = obj["uuid"];
+		if (typeof uuid === "string" && uuid.length > 0) {
+			if (seen.has(uuid)) {
+				obj["uuid"] = randomUUID();
+			} else {
+				seen.add(uuid);
+			}
+		}
+		for (const value of Object.values(obj)) dedupeUuids(value, seen);
+	}
+}
+

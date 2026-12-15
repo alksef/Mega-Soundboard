@@ -1,5 +1,6 @@
 import { ExposedEvent, Event } from "../../shared/events";
 import { Group } from "../data/models/group";
+import { GroupProgress } from "../data/models/playbackState";
 import { IDirectPlayable, IDirectPlayableChild, isIBaseChild } from "../data/models/interfaces";
 import UuidTree from "../data/models/uuidTree";
 import EventSender from "../eventSender";
@@ -17,6 +18,17 @@ type PlayingInstance = {
 	sourceUuid: string,
 };
 
+/** A group playback that was accepted but has not settled (ended or been stopped) yet. */
+type PendingLaunch = {
+	/** The group the playback was launched from. */
+	group: Group,
+	/** Progress of the group before the launch advanced its Sequence/Shuffle cursors.
+	 * Used to roll back failed starts so a variant is not consumed. */
+	progressBefore: GroupProgress,
+	/** Uuids of the sounds the launch started. */
+	soundUuids: string[],
+};
+
 export default class AudioManager {
 	private currentKeyHoldHandle: string | null = null;
 
@@ -26,6 +38,9 @@ export default class AudioManager {
 
 	/** Currently playing instances, tracked by sound uuid and launch source. */
 	private readonly activeInstances: PlayingInstance[] = [];
+
+	/** Accepted group launches that have not settled yet, used to commit or roll back progress. */
+	private readonly pendingLaunches: PendingLaunch[] = [];
 
 	/** Uuids of currently playing instances. */
 	get playingInstances(): string[] {
@@ -45,6 +60,11 @@ export default class AudioManager {
 
 		const hierarchy = getHierarchy(base);
 
+		// Snapshot before getDirectPlayables() advances the Sequence/Shuffle cursors,
+		// so a failed start can roll the group back without consuming a variant.
+		const group = base instanceof Group ? base : null;
+		const progressBefore = group ? group.captureProgress() : null;
+
 		let playables: IDirectPlayableChild[] = [];
 		try {
 			playables = base.getDirectPlayables();
@@ -62,6 +82,14 @@ export default class AudioManager {
 
 		this.activeInstances.push(...playData.sounds.map(x => ({ soundUuid: x.uuid, sourceUuid: uuid })));
 
+		if (group && progressBefore) {
+			this.pendingLaunches.push({
+				group: group,
+				progressBefore: progressBefore,
+				soundUuids: playData.sounds.map(x => x.uuid),
+			});
+		}
+
 		EventSender.send("play", { data: playData, softError });
 		EventSender.send("playing", allUuids); // No problem notifying multiple times for the same sound.
 		this.updatePTTState();
@@ -72,19 +100,24 @@ export default class AudioManager {
 		const instanceIndex = this.activeInstances.findIndex(i => i.soundUuid === uuid);
 		if (instanceIndex < 0) return; // Already stopped.
 
-		const soundboard = MS.instance.soundboardsCache.findSoundboardOf(uuid);
-		if (!soundboard) throw Error("Could not find soundboard of playable to stop.");
-		const tree = new UuidTree(soundboard);
-		const playingBefore = this.playingInstances;
+		this.removeInstance(instanceIndex);
+		// The launch settled: its consumed variant is now committed for persistence.
+		this.commitPendingLaunchesOf(uuid);
+	}
 
-		this.activeInstances.splice(instanceIndex, 1);
-
-		this.notifyChanges(tree, tree, playingBefore, this.playingInstances);
-
-		if (this.getPlayingInstanceCount(uuid) === 0) {
-			EventSender.send("stop", uuid);
+	/** Handles a sound that failed to start (e.g. missing file): stops its instances and
+	 * rolls back the group progress the launch had already advanced. */
+	startFailed(uuid: string): void {
+		// Roll back the most recent affected launch, so its consumed variant is not persisted.
+		for (let i = this.pendingLaunches.length - 1; i >= 0; i--) {
+			const launch = this.pendingLaunches[i]!;
+			if (!launch.soundUuids.includes(uuid)) continue;
+			this.pendingLaunches.splice(i, 1);
+			launch.group.applyProgress(launch.progressBefore);
+			break;
 		}
-		this.updatePTTState();
+		const instanceIndex = this.activeInstances.findIndex(i => i.soundUuid === uuid);
+		if (instanceIndex >= 0) this.removeInstance(instanceIndex);
 	}
 
 	/** Stops all instances of the specified Playable. */
@@ -120,6 +153,35 @@ export default class AudioManager {
 	}
 
 	// ###
+
+	/** Removes a single active instance and sends the appropriate notifications. */
+	private removeInstance(instanceIndex: number): void {
+		const uuid = this.activeInstances[instanceIndex]!.soundUuid;
+		const soundboard = MS.instance.soundboardsCache.findSoundboardOf(uuid);
+		if (!soundboard) throw Error("Could not find soundboard of playable to stop.");
+		const tree = new UuidTree(soundboard);
+		const playingBefore = this.playingInstances;
+
+		this.activeInstances.splice(instanceIndex, 1);
+
+		this.notifyChanges(tree, tree, playingBefore, this.playingInstances);
+
+		if (this.getPlayingInstanceCount(uuid) === 0) {
+			EventSender.send("stop", uuid);
+		}
+		this.updatePTTState();
+	}
+
+	/** Commits the progress of every pending launch that included the specified sound.
+	 * Called when a launch settles normally (natural end or explicit stop), meaning its variant was consumed. */
+	private commitPendingLaunchesOf(soundUuid: string): void {
+		for (let i = this.pendingLaunches.length - 1; i >= 0; i--) {
+			const launch = this.pendingLaunches[i]!;
+			if (!launch.soundUuids.includes(soundUuid)) continue;
+			this.pendingLaunches.splice(i, 1);
+			MS.instance.playbackStateCache.capture(launch.group);
+		}
+	}
 
 	private stopMultiple(uuids: Iterable<string>): void {
 		const tree = MS.instance.soundboardsCache.getGeneralTree();
@@ -162,6 +224,8 @@ export default class AudioManager {
 		}
 
 		EventSender.send("stop", playableUuid);
+		// An explicit stop consumes the variant: commit the progress of its launch.
+		this.commitPendingLaunchesOf(playableUuid);
 	}
 
 	private getChanges(

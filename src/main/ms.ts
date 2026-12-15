@@ -2,6 +2,7 @@ import DataAccess from "./data/dataAccess";
 import EventSender from "./eventSender";
 import SettingsCache from "./data/settingsCache";
 import SoundboardsCache from "./data/soundboardsCache";
+import PlaybackStateCache from "./data/playbackStateCache";
 import TrayManager from "./managers/trayManager";
 import WindowManager from "./managers/windowManager";
 import FolderWatcher from "./folderWatcher";
@@ -39,6 +40,7 @@ export default class MS {
 		public readonly settingsCache: SettingsCache,
 		public readonly keybindManager: KeybindManager,
 		public readonly audioManager: AudioManager,
+		public readonly playbackStateCache: PlaybackStateCache,
 	) {
 		MS.instance = this;
 		this.keybindHandler = new KeybindHandler(keybindManager, soundboardsCache, settingsCache, audioManager);

@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { tryGetValue } from "../../../shared/sharedUtils";
 import { BaseProperties } from "./baseProperties";
 import { IBase, IBaseChild, IBaseContainer, IDirectPlayable, IDirectPlayableChild, JSONObject } from "./interfaces";
-import Utils from "../../utils/utils";
+import Utils, { withFreshUuids } from "../../utils/utils";
 import { validSoundExts } from "../../../shared/sharedUtils";
 import { ISoundData } from "../../../shared/models/dataInterfaces";
 
@@ -48,6 +48,7 @@ export class Sound implements IBaseChild, IDirectPlayable {
 
 	getSavable(): JSONObject {
 		return {
+			uuid: this.uuid,
 			name: this.name,
 			volume: this.volume,
 			keys: this.keys,
@@ -60,7 +61,8 @@ export class Sound implements IBaseChild, IDirectPlayable {
 	}
 
 	copy(): Sound {
-		return Sound.convert(this.getSavable());
+		// A fresh uuid so the copy does not share playback identity with the original.
+		return Sound.convert(withFreshUuids(this.getSavable()));
 	}
 
 	compare(other: IBase): number {

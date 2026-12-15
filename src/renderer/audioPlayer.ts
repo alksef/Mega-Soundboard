@@ -66,7 +66,8 @@ export default class AudioPlayer {
 		try {
 			instances = await this.createInstances(d.sounds, d.devices, d.loops);
 		} catch (error) {
-			e.data.sounds.forEach(s => window.actions.soundEnd(s.uuid));
+			// Report failed starts separately, so group progress is not consumed for them.
+			e.data.sounds.forEach(s => window.actions.soundStartFailed(s.uuid));
 			void this.playUI("error");
 			if (showsErrorMessage) this.showError(error);
 		}
@@ -78,7 +79,7 @@ export default class AudioPlayer {
 			try {
 				await instance.play();
 			} catch (error) {
-				window.actions.soundEnd(instance.playableUuid);
+				window.actions.soundStartFailed(instance.playableUuid);
 				void this.playUI("error");
 				if (showsErrorMessage) this.showError(error);
 			}

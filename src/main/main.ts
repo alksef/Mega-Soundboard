@@ -5,6 +5,7 @@ import TrayManager from "./managers/trayManager";
 import SoundboardsCache from "./data/soundboardsCache";
 import SettingsCache from "./data/settingsCache";
 import DataAccess from "./data/dataAccess";
+import PlaybackStateCache from "./data/playbackStateCache";
 import KeybindManager from "./managers/keybindManager";
 import IPCHandler from "./ipcHandler";
 import Updater from "./updater";
@@ -44,6 +45,9 @@ app.on("ready", function () {
 async function init(): Promise<void> {
 	const soundboardsCache = new SoundboardsCache(await DataAccess.getSoundboardsFromSaveFile());
 	const settingsCache = new SettingsCache(await DataAccess.getSettingsFromSaveFile());
+	const playbackStateCache = new PlaybackStateCache(await DataAccess.getPlaybackState());
+	// Continue Sequence/Shuffle cycles where they stopped at the previous graceful exit.
+	playbackStateCache.restore(soundboardsCache.soundboards);
 
 	const settings = settingsCache.settings;
 	windowManager = new WindowManager(settings.windowSize, settings.windowPosition, settings.windowIsMaximized);
@@ -53,7 +57,7 @@ async function init(): Promise<void> {
 	const trayManager = TrayManager.createTray(windowManager.mainWindow, s.quickActionStates);
 	const audioManager = new AudioManager();
 
-	new MS(windowManager, trayManager, soundboardsCache, settingsCache, keybindManager, audioManager);
+	new MS(windowManager, trayManager, soundboardsCache, settingsCache, keybindManager, audioManager, playbackStateCache);
 	const sb = await selectInitialSoundboard(soundboardsCache, settingsCache.settings.selectedSoundboard);
 
 	windowManager.loadingWindow.close();
@@ -78,5 +82,7 @@ async function selectInitialSoundboard(soundboardsCache: SoundboardsCache, selec
 
 app.on("before-quit", () => {
 	KeybindManager.stopUIOhook();
+	// Wait for pending debounced playback state writes by writing synchronously.
+	MS.instance.playbackStateCache.flushSync();
 	MS.instance.settingsCache.saveSync();
 });

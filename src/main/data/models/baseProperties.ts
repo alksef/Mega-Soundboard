@@ -38,6 +38,10 @@ export class BaseProperties {
 		const keysRes = tryGetValue(data, ["keys", "shortcut"], v => Keys.isKeys(v));
 		if (keysRes) keys = data["keys"] as number[];
 
-		return new BaseProperties(randomUUID(), name, volume, keys);
+		// Keep the saved uuid stable across restarts. Old save files have none, so generate one.
+		const uuidRes = tryGetValue(data, ["uuid"], v => typeof v === "string" && v.length > 0);
+		const uuid = uuidRes ? uuidRes as string : randomUUID();
+
+		return new BaseProperties(uuid, name, volume, keys);
 	}
 }

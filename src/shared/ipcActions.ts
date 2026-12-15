@@ -68,6 +68,7 @@ class ConcreteActions {
 	stop: ((uuid: string) => void) | null = null;
 	stopAll: (() => void) | null = null;
 	soundEnd: ((uuid: string) => void) | null = null;
+	soundStartFailed: ((uuid: string) => void) | null = null;
 }
 
 export type Actions = NonOptional<ConcreteActions>;
