@@ -51,6 +51,12 @@ export default class PlaybackStateCache {
 		this.scheduleSave();
 	}
 
+	/** Stores a pre-captured progress snapshot for the specified group and schedules a debounced save. */
+	captureSnapshot(groupUuid: string, progress: GroupProgress): void {
+		this.groups.set(groupUuid, progress);
+		this.scheduleSave();
+	}
+
 	/** Removes the persisted progress of groups that do not exist anymore (removed or ungrouped). */
 	drop(uuids: string[]): void {
 		let changed = false;

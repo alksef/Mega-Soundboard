@@ -180,7 +180,7 @@
 		"getNameFromPath", "getDefaultMovePath", "parsePath",
 		"startKeyRecordingSession", "stopKeyRecordingSession",
 		"getNewsHtml", "getVersion", "play", "stop", "stopAll",
-		"soundEnd", "soundStartFailed",
+		"soundStarted", "soundEnd", "soundStartFailed",
 	];
 
 	const actions = {};

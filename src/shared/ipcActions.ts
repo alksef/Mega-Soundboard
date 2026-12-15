@@ -70,8 +70,10 @@ class ConcreteActions {
 	play: ((uuid: string) => void) | null = null;
 	stop: ((uuid: string) => void) | null = null;
 	stopAll: (() => void) | null = null;
-	soundEnd: ((uuid: string) => void) | null = null;
-	soundStartFailed: ((uuid: string) => void) | null = null;
+	/** The reports below address one launched copy of a sound by the instanceId it was started with. */
+	soundStarted: ((instanceId: string) => void) | null = null;
+	soundEnd: ((instanceId: string) => void) | null = null;
+	soundStartFailed: ((instanceId: string) => void) | null = null;
 }
 
 export type Actions = NonOptional<ConcreteActions>;

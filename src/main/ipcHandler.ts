@@ -335,11 +335,15 @@ const implementer: Actions = {
 		MS.instance.audioManager.stopAll();
 	},
 
-	soundEnd(instanceUuid) {
-		MS.instance.audioManager.stopInstance(instanceUuid);
+	soundStarted(instanceId) {
+		MS.instance.audioManager.soundStarted(instanceId);
 	},
 
-	soundStartFailed(instanceUuid) {
-		MS.instance.audioManager.startFailed(instanceUuid);
+	soundEnd(instanceId) {
+		MS.instance.audioManager.stopInstance(instanceId);
+	},
+
+	soundStartFailed(instanceId) {
+		MS.instance.audioManager.startFailed(instanceId);
 	},
 };

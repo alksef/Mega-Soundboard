@@ -5,7 +5,9 @@
  * no test framework. Randomness inside the models (shuffle cycles, random mode, insertion
  * position) is controlled through a deterministic Math.random queue, all uuids are fixed.
  * The main-process modules that require Electron (ms.js, eventSender.js) are replaced by
- * stubs via require.cache before audioManager.js is loaded.
+ * stubs via require.cache before audioManager.js is loaded. The renderer reports are
+ * replayed by hand through AudioManager (soundStarted / stopInstance / startFailed), each
+ * addressed by the instance id of the launched copy it belongs to.
  *
  * Run: node tests/groupProgress.test.js (after npm run build). */
 
@@ -144,6 +146,19 @@ function normalizeSnapshots(snapshots) {
 function lastLaunchedUuids() {
     const plays = sentEvents.filter(e => e.name === "play");
     return plays[plays.length - 1].param.data.sounds.map(s => s.uuid);
+}
+
+/** The instance ids of the last launch, one per launched copy of a sound. */
+function lastLaunchedInstances() {
+    const plays = sentEvents.filter(e => e.name === "play");
+    return plays[plays.length - 1].param.data.sounds.map(s => ({ instanceId: s.instanceId, uuid: s.uuid }));
+}
+
+/** The instance id the last launch gave to the specified sound: what the renderer reports back. */
+function launchIdOf(uuid) {
+    const instance = lastLaunchedInstances().find(i => i.uuid === uuid);
+    assert.ok(instance, `sound ${uuid} was not part of the last launch`);
+    return instance.instanceId;
 }
 
 // --- Check harness. ---
@@ -613,6 +628,7 @@ check("AudioManager.startFailed: rolls the consumed variant back when the versio
     const { audio, captures } = makeAudioEnv(() => [group = makeGroup(U.gSeq, "sequence", "app", sounds(U.S1, U.S2, U.S3))]);
 
     audio.play(U.gSeq, false); // S1.
+    audio.soundStarted(launchIdOf(U.S1));
     const snapshotAfterFirst = group.captureProgress(); // The state play #2 will roll back to.
     audio.play(U.gSeq, false); // S2.
     assert.deepEqual(lastLaunchedUuids(), [U.S2]);
@@ -623,7 +639,7 @@ check("AudioManager.startFailed: rolls the consumed variant back when the versio
     const versionBeforeFailure = group.getProgressVersion();
 
     const mark = sentEvents.length;
-    audio.startFailed(U.S2);
+    audio.startFailed(launchIdOf(U.S2));
 
     assert.deepEqual(group.captureProgress(), snapshotAfterFirst, "the progress must be rolled back");
     assert.strictEqual(group.getProgressVersion(), versionBeforeFailure + 1);
@@ -650,7 +666,7 @@ check("AudioManager.startFailed: keeps newer progress when the version has chang
     const snapshotAfterReset = group.captureProgress();
 
     const mark = sentEvents.length;
-    audio.startFailed(U.S2);
+    audio.startFailed(launchIdOf(U.S2));
 
     assert.notStrictEqual(versionAfterReset, versionAfterPlay);
     assert.strictEqual(group.getProgressVersion(), versionAfterReset, "the version must stay untouched");
@@ -667,7 +683,7 @@ check("AudioManager: stopping a launched sound commits the group progress", () =
 
     audio.play("G-COMMIT", false); // S1, cursor at 0.
     assert.strictEqual(captures.length, 0);
-    audio.stopInstance(U.S1);
+    audio.stopInstance(launchIdOf(U.S1));
     assert.strictEqual(captures.length, 1, "the settled launch commits its progress");
     assert.strictEqual(captures[0], group);
     assert.deepEqual(audio.playingInstances, []);
@@ -719,7 +735,7 @@ check("AudioManager.startFailed: a reorder between play and failure does not con
 
     const mark = sentEvents.length;
     const capturesAfterMove = captures.length;
-    audio.startFailed(U.S1);
+    audio.startFailed(launchIdOf(U.S1));
 
     assert.deepEqual(group.getChildren().map(c => c.getUuid()), [U.S3, U.S1, U.S2]);
     assert.deepEqual(group.captureProgress(), {
@@ -750,7 +766,7 @@ check("AudioManager.startFailed: a composition change reconciles instead of rese
 
     audio.play("G-ADD-SEQ", false); // S1 consumed, pending failure.
     withNoRandom(() => group.addChild(makeSound("S4", "S4"))); // Composition change while pending.
-    audio.startFailed(U.S1);
+    audio.startFailed(launchIdOf(U.S1));
 
     // The snapshot no longer fits, so only the failed choice is taken back; the added S4
     // (inserted before the last child, like everywhere in the app) keeps its place.
@@ -774,7 +790,7 @@ check("AudioManager.startFailed: removing the failed child keeps the earlier pro
     assert.deepEqual(lastLaunchedUuids(), [U.S2]);
 
     withNoRandom(() => group.removeChild(childOf(group, U.S2))); // Deleted while the failure is pending.
-    audio.startFailed(U.S2);
+    audio.startFailed(launchIdOf(U.S2));
 
     // S1 stays anchored as the last played child; the next launch continues with S3.
     assert.deepEqual(group.getChildren().map(c => c.getUuid()), [U.S1, U.S3]);
@@ -793,6 +809,7 @@ check("AudioManager.startFailed: a reorder keeps played uuids and re-offers the 
 
     withRandomQueue([0.6, 0.1, 0.1], q => {
         audio.play("G-REORD-SHUF", false); // S2 — starts the cycle [S2, S4, S1, S3].
+        audio.soundStarted(launchIdOf(U.S2));
         assert.deepEqual(lastLaunchedUuids(), [U.S2]);
         audio.play("G-REORD-SHUF", false); // S4 — consumed and fails to start.
         assert.deepEqual(lastLaunchedUuids(), [U.S4]);
@@ -804,7 +821,7 @@ check("AudioManager.startFailed: a reorder keeps played uuids and re-offers the 
     reorderAndCapture(group, [U.S4, U.S3, U.S2, U.S1]);
     const capturesAfterMove = captures.length;
 
-    audio.startFailed(U.S4);
+    audio.startFailed(launchIdOf(U.S4));
 
     // Rolled back by uuid: S2 stays played, S4 is back in the remainder of the cycle.
     assert.deepEqual(viewOf(group), { playedCount: 1, totalCount: 4, playedChildUuids: [U.S2] });
@@ -834,7 +851,7 @@ check("AudioManager.startFailed: a composition change reconciles the played list
         group.addChild(makeSound("S5", "S5")); // Inserted into the remainder at position 2.
         assert.strictEqual(q.length, 0);
     });
-    audio.startFailed(U.S4);
+    audio.startFailed(launchIdOf(U.S4));
 
     assert.deepEqual(viewOf(group), { playedCount: 1, totalCount: 5, playedChildUuids: [U.S2] },
         "S4 is un-consumed, the added S5 keeps its place in the remainder");
@@ -849,12 +866,13 @@ check("AudioManager.startFailed: a newer launch keeps an older failed-sound roll
     const { audio, captures } = makeAudioEnv(() => [group = makeGroup("G-STALE", "sequence", "app", sounds(U.S1, U.S2, U.S3))]);
 
     audio.play("G-STALE", false); // S1 — older pending launch.
+    const olderLaunchId = launchIdOf(U.S1);
     audio.play("G-STALE", false); // S2 — a newer launch consumes the variant again.
     const snapshot = group.captureProgress();
     const runVersion = group.getRunVersion();
 
     const mark = sentEvents.length;
-    audio.startFailed(U.S1); // The stale answer about the older launch must not roll back.
+    audio.startFailed(olderLaunchId); // The stale answer about the older launch must not roll back.
 
     assert.strictEqual(group.getRunVersion(), runVersion);
     assert.deepEqual(group.captureProgress(), snapshot, "the newer consumption stays in place");

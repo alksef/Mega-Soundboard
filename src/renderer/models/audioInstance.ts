@@ -7,6 +7,8 @@ export default class AudioInstance {
 
 	private constructor(
 		public readonly playableUuid: string,
+		/** Identifies this launched copy of the sound; reported back to the main process. */
+		public readonly instanceId: string,
 		public readonly playableVolume: number,
 		public readonly audioElements: HTMLAudioElement[],
 		private readonly stopEvent: Event<void>,
@@ -32,6 +34,7 @@ export default class AudioInstance {
 
 	public static async create(
 		playableUuid: string,
+		instanceId: string,
 		volume: number,
 		path: string,
 		devices: readonly IDevice[],
@@ -77,7 +80,8 @@ export default class AudioInstance {
 			}
 
 			audio.addEventListener("ended", () => {
-				audioElements.splice(audioElements.indexOf(audio), 1);
+				const index = audioElements.indexOf(audio);
+				if (index >= 0) audioElements.splice(index, 1);
 				if (audioElements.length <= 0) {
 					stopEvent.raise();
 				}
@@ -96,7 +100,7 @@ export default class AudioInstance {
 		firstAudioElement.addEventListener("timeupdate", () => timeUpdateEvent.raise());
 
 		return new AudioInstance(
-			playableUuid, volume, audioElements, stopEvent, pauseEvent, playEvent, timeUpdateEvent
+			playableUuid, instanceId, volume, audioElements, stopEvent, pauseEvent, playEvent, timeUpdateEvent
 		);
 	}
 

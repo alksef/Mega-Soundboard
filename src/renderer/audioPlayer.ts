@@ -9,6 +9,10 @@ import { Audio } from "../shared/models/dataInterfaces";
 export default class AudioPlayer {
 	private readonly _seekbarUpdate = new Event<AudioInstance | null>();
 	private readonly playingInstances: AudioInstance[] = [];
+	/** Pending instanceIds grouped by playableUuid while createInstances() is awaiting. */
+	private readonly pendingCreations = new Map<string, Set<string>>();
+	/** InstanceIds cancelled via handleStop before creation or playback finished. */
+	private readonly cancelledInstanceIds = new Set<string>();
 	private currentSingleInstance: AudioInstance | null = null;
 	private uiMediaElement = new Audio();
 
@@ -58,39 +62,106 @@ export default class AudioPlayer {
 		void new MessageModal("Could not play", Utils.getErrorMessage(error), true).open();
 	}
 
+	private removeInstance(instance: AudioInstance): boolean {
+		const index = this.playingInstances.indexOf(instance);
+		if (index < 0) return false;
+		this.playingInstances.splice(index, 1);
+		return true;
+	}
+
 	handlePlay = async (e: IPlayArgs): Promise<void> => {
 		const d = e.data;
 		const showsErrorMessage = !e.softError && d.sounds.length === 1;
 
-		let instances: readonly AudioInstance[] = [];
+		for (const sound of d.sounds) {
+			let set = this.pendingCreations.get(sound.uuid);
+			if (!set) {
+				set = new Set<string>();
+				this.pendingCreations.set(sound.uuid, set);
+			}
+			set.add(sound.instanceId);
+		}
+
+		let instances: readonly AudioInstance[];
 		try {
 			instances = await this.createInstances(d.sounds, d.devices, d.loops);
 		} catch (error) {
-			// Report failed starts separately, so group progress is not consumed for them.
-			e.data.sounds.forEach(s => window.actions.soundStartFailed(s.uuid));
+			let anyUncancelled = false;
+			for (const sound of d.sounds) {
+				this.removePendingCreation(sound.uuid, sound.instanceId);
+				if (!this.cancelledInstanceIds.delete(sound.instanceId)) {
+					anyUncancelled = true;
+					window.actions.soundStartFailed(sound.instanceId);
+				}
+			}
+			if (!anyUncancelled) return;
 			void this.playUI("error");
 			if (showsErrorMessage) this.showError(error);
+			return;
 		}
 
-		this.playingInstances.push(...instances);
+		for (const sound of d.sounds) {
+			this.removePendingCreation(sound.uuid, sound.instanceId);
+		}
+
+		const activeInstances: AudioInstance[] = [];
+		for (const instance of instances) {
+			if (this.cancelledInstanceIds.delete(instance.instanceId)) {
+				instance.stop();
+			} else {
+				activeInstances.push(instance);
+			}
+		}
+		if (activeInstances.length === 0) return;
+
+		this.playingInstances.push(...activeInstances);
 		this.updateSeekbar();
 
-		for (const instance of instances) {
+		for (const instance of activeInstances) {
+			if (this.cancelledInstanceIds.delete(instance.instanceId) || !this.playingInstances.includes(instance)) {
+				instance.stop();
+				this.removeInstance(instance);
+				this.updateSeekbar();
+				continue;
+			}
 			try {
 				await instance.play();
+				if (this.playingInstances.includes(instance)) {
+					window.actions.soundStarted(instance.instanceId);
+				}
 			} catch (error) {
-				window.actions.soundStartFailed(instance.playableUuid);
-				void this.playUI("error");
-				if (showsErrorMessage) this.showError(error);
+				// Stop any devices that already started on this instance before removing it.
+				instance.stop();
+				const wasActive = this.removeInstance(instance);
+				this.updateSeekbar();
+				// If handleStop already removed this instance while play() was pending, skip reporting an error.
+				if (wasActive) {
+					window.actions.soundStartFailed(instance.instanceId);
+					void this.playUI("error");
+					if (showsErrorMessage) this.showError(error);
+				}
 			}
 		}
 	};
 
+	private removePendingCreation(playableUuid: string, instanceId: string): void {
+		const set = this.pendingCreations.get(playableUuid);
+		if (!set) return;
+		set.delete(instanceId);
+		if (set.size === 0) this.pendingCreations.delete(playableUuid);
+	}
+
 	handleStop = async (uuid: string): Promise<void> => {
+		const pending = this.pendingCreations.get(uuid);
+		if (pending) {
+			for (const instanceId of pending) {
+				this.cancelledInstanceIds.add(instanceId);
+			}
+		}
 		const instances = this.playingInstances.filter(i => i.playableUuid === uuid);
 		for (const instance of instances) {
 			instance.stop();
-			this.playingInstances.splice(this.playingInstances.indexOf(instance), 1);
+			this.removeInstance(instance);
 		}
 		this.updateSeekbar();
 	};
@@ -103,11 +174,11 @@ export default class AudioPlayer {
 
 	private async createInstances(sounds: Audio[], devices: readonly IDevice[], loop: boolean): Promise<readonly AudioInstance[]> {
 		return await Promise.all(sounds.map(async s => {
-			const instance = await AudioInstance.create(s.uuid, s.volume, s.path, devices, loop);
+			const instance = await AudioInstance.create(s.uuid, s.instanceId, s.volume, s.path, devices, loop);
 			instance.onEnd.addHandler(() => {
-				this.playingInstances.splice(this.playingInstances.indexOf(instance), 1);
+				if (!this.removeInstance(instance)) return;
 				this.updateSeekbar();
-				window.actions.soundEnd(instance.playableUuid);
+				window.actions.soundEnd(instance.instanceId);
 			});
 			return instance;
 		}));

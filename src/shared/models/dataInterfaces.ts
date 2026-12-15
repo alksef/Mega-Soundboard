@@ -41,8 +41,12 @@ export interface ISoundboardData extends IBaseData {
 /** The last uuid belongs to the deepest item. The first belongs to the root. */
 export type UuidHierarchyData = string[];
 
+/** One launched copy of a sound. */
 export type Audio = {
 	uuid: string,
+	/** Identifies this copy among the instances of the same sound. Sent back to the main
+	 * process when the copy starts, ends or fails to start. */
+	instanceId: string,
 	path: string,
 	volume: number
 }

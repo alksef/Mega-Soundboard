@@ -82,6 +82,8 @@ async function selectInitialSoundboard(soundboardsCache: SoundboardsCache, selec
 
 app.on("before-quit", () => {
 	KeybindManager.stopUIOhook();
+	// A sound that is still playing at exit consumed its variant: commit it before the write.
+	MS.instance.audioManager.commitStartedLaunches();
 	// Wait for pending debounced playback state writes by writing synchronously.
 	MS.instance.playbackStateCache.flushSync();
 	MS.instance.settingsCache.saveSync();

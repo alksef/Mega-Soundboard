@@ -40,6 +40,9 @@ export class Group implements IBaseChild, IBaseContainer {
 	 * survives a reorder, while a reset or a newer launch invalidates it. */
 	private runVersion = 0;
 
+	/** Monotonic version incremented only when progress is cleared (reset, mode change, emptied). */
+	private resetVersion = 0;
+
 	private readonly container: Container;
 	readonly parent?: IBaseContainer;
 	readonly uuid: string;
@@ -64,6 +67,11 @@ export class Group implements IBaseChild, IBaseContainer {
 	 * overwriting a manual reset or a newer playback start. */
 	getRunVersion(): number {
 		return this.runVersion;
+	}
+
+	/** Returns the current reset generation, incremented when progress is cleared. */
+	getResetVersion(): number {
+		return this.resetVersion;
 	}
 
 	getName(): string {
@@ -232,6 +240,7 @@ export class Group implements IBaseChild, IBaseContainer {
 		this.lastChoiceUuid = null;
 		this.progressVersion++;
 		this.runVersion++; // A reset starts a new run: pending rollbacks must not apply anymore.
+		this.resetVersion++;
 	}
 
 	/** Inserts a newly added child once at a random place in the unplayed remainder of the

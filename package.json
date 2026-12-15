@@ -5,7 +5,7 @@
 	"main": "out/main/main.js",
 	"scripts": {
 		"build": "npx eslint src && npm run copy && npm run build-tsc && npm run bundle",
-		"test": "node tests/groupProgress.test.js",
+		"test": "node tests/groupProgress.test.js && node tests/playbackLaunch.test.js && node tests/audioPlayer.test.js",
 		"build-tsc": "tsc --build",
 		"start": "npm run build && electron .",
 		"startLast": "electron .",

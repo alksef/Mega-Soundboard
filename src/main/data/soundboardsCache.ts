@@ -60,8 +60,13 @@ export default class SoundboardsCache {
 	async editPlayable(data: IBaseData): Promise<void> {
 		const playable = this.find(data.uuid);
 		if (!playable) throw new Error(`Playable with runtime UUID ${data.uuid} could not be found.`);
+		const modeBefore = playable instanceof Group ? playable.mode : null;
 		playable.edit(data);
-		if (playable instanceof Group) this.captureProgress(playable);
+		if (playable instanceof Group && playable.mode !== modeBefore) {
+			// Only a mode change clears progress; rename/volume/busyPolicy edits must not
+			// capture an in-flight unconfirmed launch cursor into PlaybackStateCache.
+			this.captureProgress(playable);
+		}
 		// The edited model state is authoritative: the incoming form data can carry
 		// a stale progress snapshot from when the editor was opened.
 		EventSender.send("playableChanged", playable.asData());
@@ -329,7 +334,7 @@ export default class SoundboardsCache {
 			index: startIndex,
 			playables: children.map((x): PlayableAddedArgs => ({
 				playable: x.asData(),
-				isPlaying: MS.instance.audioManager.getPlayingInstanceCount(uuid) > 0,
+				isPlaying: MS.instance.audioManager.getPlayingInstanceCount(x.getUuid()) > 0,
 			}))
 		});
 		await DataAccess.saveSoundboards(this.soundboards);
