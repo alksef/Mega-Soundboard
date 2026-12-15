@@ -49,7 +49,8 @@ export default class Settings {
 
 		for (const iterator of Object.keys(new Settings()) as (keyof Settings)[]) {
 			const val = data[iterator];
-			const defaultType = typeof settings[iterator];
+			const current: unknown = Reflect.get(settings, iterator);
+			const defaultType = typeof current;
 			if (iterator == "quickActionKeys" && typeof val === "object" && val) {
 				settings.quickActionKeys = Settings.convertQuickActionKeys(val as JSONObject);
 			}
@@ -59,7 +60,7 @@ export default class Settings {
 			else if ((iterator === "mainDeviceVolume" || iterator === "secondaryDeviceVolume") && typeof val === "number") {
 				settings[iterator] = val > 1 ? val / 100 : val;
 			}
-			else if (typeof val === defaultType && (Array.isArray(settings[iterator]) === Array.isArray(val))) {
+			else if (typeof val === defaultType && (Array.isArray(current) === Array.isArray(val))) {
 				settings[iterator] = val as never;
 			}
 		}

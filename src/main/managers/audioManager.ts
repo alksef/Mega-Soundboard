@@ -78,7 +78,7 @@ export default class AudioManager {
 		const group = base instanceof Group ? base : null;
 		const progressBefore = group ? group.captureProgress() : null;
 
-		let playables: IDirectPlayableChild[] = [];
+		let playables: IDirectPlayableChild[];
 		try {
 			playables = base.getDirectPlayables();
 		} catch (error) {

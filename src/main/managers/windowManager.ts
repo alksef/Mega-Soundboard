@@ -137,7 +137,7 @@ export default class WindowManager {
 			label: "Dev Tools",
 			accelerator: "Ctrl+Shift+I",
 			click: (_item, window): void => {
-				window?.webContents.toggleDevTools();
+				if (window instanceof BrowserWindow) window.webContents.toggleDevTools();
 			}
 		}));
 		return m;

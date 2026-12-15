@@ -1,4 +1,4 @@
-import { IDevice } from "src/shared/interfaces";
+import { IDevice } from "../../shared/interfaces";
 import { ISettingsData, OptionalSettings } from "../../shared/models/dataInterfaces";
 import EventSender from "../eventSender";
 import MS from "../ms";

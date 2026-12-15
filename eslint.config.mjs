@@ -29,7 +29,7 @@ export default [...compat.extends(
 		sourceType: "script",
 
 		parserOptions: {
-			tsconfigRootDir: ".",
+			tsconfigRootDir: __dirname,
 			project: ["tsconfig.json"],
 		},
 	},

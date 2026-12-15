@@ -83,16 +83,16 @@ export default class GroupModal extends Modal {
 		if (!this.loadedGroup) throw Error("Calling openForEdit is required.");
 
 		this.modeElement.addItems(
-			new DropDownItem("Random", "random" as GroupMode),
-			new DropDownItem("Sequence", "sequence" as GroupMode),
-			new DropDownItem("First", "first" as GroupMode),
-			new DropDownItem("Combine", "combine" as GroupMode),
-			new DropDownItem("Shuffle", "shuffle" as GroupMode),
+			new DropDownItem("Random", "random"),
+			new DropDownItem("Sequence", "sequence"),
+			new DropDownItem("First", "first"),
+			new DropDownItem("Combine", "combine"),
+			new DropDownItem("Shuffle", "shuffle"),
 		);
 
 		this.busyPolicyElement.addItems(
-			new DropDownItem("Follow App", "app" as GroupBusyPolicy),
-			new DropDownItem("Skip When Playing", "skipWhenPlaying" as GroupBusyPolicy),
+			new DropDownItem("Follow App", "app"),
+			new DropDownItem("Skip When Playing", "skipWhenPlaying"),
 		);
 
 		this.nameElement.value = this.loadedGroup.name;

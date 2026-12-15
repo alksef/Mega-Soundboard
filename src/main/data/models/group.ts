@@ -74,7 +74,7 @@ export class Group implements IBaseChild, IBaseContainer {
 		return this.container.getChildren();
 	}
 
-	addChild(playable: IBaseChild, index?: number | undefined): void {
+	addChild(playable: IBaseChild, index?: number): void {
 		const upcoming = this.findUpcomingSequenceChild();
 		playable.parent = this;
 		this.container.addChild(playable, index);
@@ -88,7 +88,7 @@ export class Group implements IBaseChild, IBaseContainer {
 
 	/** Atomically moves a child to another index of this group without removing and re-adding it,
 	 * so the shuffle cycle and the sequence cursor survive reorderings. */
-	moveChild(playable: IBaseChild, index?: number | undefined): void {
+	moveChild(playable: IBaseChild, index?: number): void {
 		const indexBefore = this.container.getChildren().indexOf(playable);
 		const upcoming = this.findUpcomingSequenceChild();
 		this.container.moveChild(playable, index);

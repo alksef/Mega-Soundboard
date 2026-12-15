@@ -48,12 +48,12 @@ export class Soundboard implements IBaseContainer {
 		return this.container.getChildren();
 	}
 
-	addChild(playable: IBaseChild, index?: number | undefined): void {
+	addChild(playable: IBaseChild, index?: number): void {
 		playable.parent = this;
 		this.container.addChild(playable, index);
 	}
 
-	moveChild(playable: IBaseChild, index?: number | undefined): void {
+	moveChild(playable: IBaseChild, index?: number): void {
 		this.container.moveChild(playable, index);
 	}
 
