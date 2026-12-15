@@ -100,30 +100,7 @@ jobs:
 
       - name: Verify installer matches latest.yml
         shell: bash
-        run: |
-          node -e '
-            const fs = require("fs");
-            const path = require("path");
-            const yml = fs.readFileSync("dist/latest.yml", "utf8");
-            const pathMatch = yml.match(/^path:\s*(.+)$/m);
-            const urlMatch = yml.match(/^\s*-\s*url:\s*(.+)$/m);
-            const shaMatch = yml.match(/^\s*sha512:\s*(\S+)/m);
-            if (!pathMatch || !urlMatch || !shaMatch) {
-              throw new Error("dist/latest.yml is missing path, url, or sha512");
-            }
-            const exeName = pathMatch[1].trim();
-            const urlName = urlMatch[1].trim();
-            if (exeName !== urlName) {
-              throw new Error(`latest.yml path (${exeName}) !== files[0].url (${urlName})`);
-            }
-            if (!fs.existsSync(path.join("dist", exeName))) {
-              throw new Error(`Installer missing: dist/${exeName}`);
-            }
-            if (!fs.existsSync(path.join("dist", `${exeName}.blockmap`))) {
-              throw new Error(`Blockmap missing: dist/${exeName}.blockmap`);
-            }
-            console.log(`Verified ${exeName}, ${exeName}.blockmap, and SHA-512 in dist/latest.yml`);
-          '
+        run: node scripts/verify-release-manifest.cjs dist
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

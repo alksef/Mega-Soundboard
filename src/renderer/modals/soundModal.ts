@@ -1,5 +1,5 @@
 import { FileSelector, InfoBalloon, KeyRecorder, Slider, TextField, Toggler } from "../elements";
-import { Modal } from "../modals";
+import { MessageModal, Modal } from "../modals";
 import { ISoundData } from "../../shared/models/dataInterfaces";
 import Utils from "../util/utils";
 
@@ -13,6 +13,7 @@ export default class SoundModal extends Modal {
 	private removeButton!: HTMLButtonElement;
 
 	private _isSaved = false;
+	private pendingSaveRetry = false;
 	private loadedSound?: ISoundData;
 	private isNew = false;
 	private isInLinkedSoundboard = false;
@@ -137,11 +138,29 @@ export default class SoundModal extends Modal {
 		this.loadedSound.keys = this.keysElement.keys;
 
 		if (this.isNew) {
+			const notifyState = { moveFailureNotified: false };
+			const onMoveFailed = (): void => { notifyState.moveFailureNotified = true; };
+			window.events.soundsAddFailed.addHandler(onMoveFailed);
 			try {
-				this.parentUuid = await window.actions.addSounds([this.loadedSound], this.parentUuid, this.moveElement.isOn, this.index);
-			} catch {
-				// soundsAddFailed already notified the user; keep the modal open so they can retry.
+				if (this.pendingSaveRetry) {
+					await window.actions.saveSoundboards();
+					this.pendingSaveRetry = false;
+				} else {
+					this.parentUuid = await window.actions.addSounds(
+						[this.loadedSound], this.parentUuid, this.moveElement.isOn, this.index);
+				}
+			} catch (error) {
+				if (notifyState.moveFailureNotified) return;
+				const message = Utils.getErrorMessage(error);
+				if (message.startsWith("Could not save soundboards:")) {
+					this.pendingSaveRetry = true;
+					void new MessageModal("Could not save soundboards", message, true).open();
+				} else {
+					void new MessageModal("Could not add sounds", message, true).open();
+				}
 				return;
+			} finally {
+				window.events.soundsAddFailed.removeHandler(onMoveFailed);
 			}
 		} else {
 			window.actions.editPlayable(this.loadedSound);

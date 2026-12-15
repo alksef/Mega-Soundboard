@@ -168,7 +168,7 @@
 	const actionKeys = [
 		"minimize", "toggleMaximizedState", "close",
 		"zoomIncrement", "zoomSet", "zoomGet", "zoomReset",
-		"addSounds", "editPlayable", "copyOrMovePlayable",
+		"addSounds", "saveSoundboards", "editPlayable", "copyOrMovePlayable",
 		"getSoundDataFromPaths", "getValidSoundPaths", "getPlayableRoot",
 		"createGroup", "ungroupGroup", "resetGroupProgress",
 		"getSoundboard", "getNewSoundboard", "addSoundboard", "moveSoundboard",

@@ -903,12 +903,51 @@ async function pageSuite() {
 			assert($$(".modal .modal-window:not(.hidden)").length === 2, "expected only MultiSoundModal + 1 error modal");
 			assert(modal3.isConnected, "MultiSoundModal must stay open on failure for retry");
 
-			// Clean up open modals so reload check starts clean.
+			// Clean up open modals from sub-case 3.
 			const errModal = visibleModalByTitle("Could not add sounds");
 			errModal.querySelector(".modal-footer button").click();
 			await waitFor(() => !visibleModalByTitle("Could not add sounds"), "close error modal");
 			modalButton(modal3, "close").click();
 			await waitFor(() => $$(".modal").length === 0, "close 3");
+
+			// 4) Unexpected IPC rejection without soundsAddFailed -> shows error modal (0 unhandledrejections).
+			window.actions.addSounds = async () => { throw new Error("IPC disconnected"); };
+			dropTarget.dispatchEvent(dropEvent);
+			await waitFor(() => !!visibleModalByTitle("Adding 2 sounds"), "open 4");
+			const modal4 = visibleModalByTitle("Adding 2 sounds");
+			modalButton(modal4, "add").click();
+			await waitFor(() => !!visibleModalByTitle("Could not add sounds"), "unexpected ipc error modal");
+			await tick();
+			assert(rejections.length === 0, "unexpected unhandledrejection on IPC error: " + rejections.join("; "));
+			visibleModalByTitle("Could not add sounds").querySelector(".modal-footer button").click();
+			await waitFor(() => !visibleModalByTitle("Could not add sounds"), "close unexpected error modal");
+			modalButton(modal4, "close").click();
+			await waitFor(() => $$(".modal").length === 0, "close 4");
+
+			// 5) Save failure after adding -> shows save error, retry calls saveSoundboards() only (not addSounds).
+			let addCalls5 = 0;
+			let saveCalls5 = 0;
+			window.actions.addSounds = async () => {
+				addCalls5++;
+				throw new Error("Could not save soundboards: ENOSPC");
+			};
+			window.actions.saveSoundboards = async () => { saveCalls5++; };
+			dropTarget.dispatchEvent(dropEvent);
+			await waitFor(() => !!visibleModalByTitle("Adding 2 sounds"), "open 5");
+			const modal5 = visibleModalByTitle("Adding 2 sounds");
+			modalButton(modal5, "add").click();
+			await waitFor(() => !!visibleModalByTitle("Could not save soundboards"), "save error modal");
+			await tick();
+			assert(rejections.length === 0, "unexpected unhandledrejection on save error: " + rejections.join("; "));
+			assert(addCalls5 === 1 && saveCalls5 === 0);
+			visibleModalByTitle("Could not save soundboards").querySelector(".modal-footer button").click();
+			await waitFor(() => !visibleModalByTitle("Could not save soundboards"), "close save error modal");
+
+			// Retry Add: must call saveSoundboards() only, not addSounds().
+			modalButton(modal5, "add").click();
+			await waitFor(() => $$(".modal").length === 0, "close 5 after retry");
+			assert(addCalls5 === 1 && saveCalls5 === 1,
+				`retry must call saveSoundboards only (add=${addCalls5}, save=${saveCalls5})`);
 		} finally {
 			window.removeEventListener("unhandledrejection", onRejection);
 			window.actions.getValidSoundPaths = origGetValid;

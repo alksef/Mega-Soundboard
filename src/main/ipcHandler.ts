@@ -75,6 +75,10 @@ const implementer: Actions = {
 		return sb.getUuid();
 	},
 
+	async saveSoundboards() {
+		await MS.instance.soundboardsCache.saveSoundboards();
+	},
+
 	editPlayable(data) {
 		void MS.instance.soundboardsCache.editPlayable(data);
 	},

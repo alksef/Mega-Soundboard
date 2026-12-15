@@ -1,10 +1,12 @@
 import { InfoBalloon, Toggler } from "../elements";
-import { Modal } from "../modals";
+import { MessageModal, Modal } from "../modals";
 import { ISoundData } from "../../shared/models/dataInterfaces";
+import Utils from "../util/utils";
 
 export default class MultiSoundModal extends Modal {
 	private moveToggler!: Toggler;
 	private _isSaved = false;
+	private pendingSaveRetry = false;
 
 	private sounds?: ISoundData[];
 	private parentUuid: string | null = null;
@@ -46,11 +48,29 @@ export default class MultiSoundModal extends Modal {
 
 	private async save(): Promise<void> {
 		if (!this.sounds) throw Error("Calling openForAdd is required.");
+		const notifyState = { moveFailureNotified: false };
+		const onMoveFailed = (): void => { notifyState.moveFailureNotified = true; };
+		window.events.soundsAddFailed.addHandler(onMoveFailed);
 		try {
-			this.parentUuid = await window.actions.addSounds(this.sounds, this.parentUuid, this.moveToggler.isOn, this.startIndex);
-		} catch {
-			// soundsAddFailed already notified the user; keep the modal open so they can retry.
+			if (this.pendingSaveRetry) {
+				await window.actions.saveSoundboards();
+				this.pendingSaveRetry = false;
+			} else {
+				this.parentUuid = await window.actions.addSounds(
+					this.sounds, this.parentUuid, this.moveToggler.isOn, this.startIndex);
+			}
+		} catch (error) {
+			if (notifyState.moveFailureNotified) return;
+			const message = Utils.getErrorMessage(error);
+			if (message.startsWith("Could not save soundboards:")) {
+				this.pendingSaveRetry = true;
+				void new MessageModal("Could not save soundboards", message, true).open();
+			} else {
+				void new MessageModal("Could not add sounds", message, true).open();
+			}
 			return;
+		} finally {
+			window.events.soundsAddFailed.removeHandler(onMoveFailed);
 		}
 		this._isSaved = true;
 		this.close();

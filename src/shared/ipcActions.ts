@@ -13,6 +13,7 @@ class ConcreteActions {
 	zoomReset: (() => void) | null = null;
 
 	addSounds: ((sounds: ISoundData[], destinationId: string | null, moveFile: boolean, startIndex?: number) => Promise<string>) | null = null;
+	saveSoundboards: (() => Promise<void>) | null = null;
 	editPlayable: ((data: IBaseData) => void) | null = null;
 	copyOrMovePlayable: ((uuid: string, destinationId: string | null, move: boolean, destinationIndex: number) => void) | null = null;
 	deletePlayable: ((uuid: string) => void) | null = null;

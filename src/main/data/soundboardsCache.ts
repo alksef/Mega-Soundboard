@@ -92,8 +92,17 @@ export default class SoundboardsCache {
 		}
 		this.captureProgress(targetContainer);
 
-		await DataAccess.saveSoundboards(this.soundboards);
+		try {
+			await DataAccess.saveSoundboards(this.soundboards);
+		} catch (error) {
+			// eslint-disable-next-line preserve-caught-error
+			throw new Error(`Could not save soundboards: ${error instanceof Error ? error.message : String(error)}`);
+		}
 		return targetContainer;
+	}
+
+	async saveSoundboards(): Promise<void> {
+		await DataAccess.saveSoundboards(this.soundboards);
 	}
 
 	async editPlayable(data: IBaseData): Promise<void> {

@@ -34,4 +34,5 @@ jobs:
         run: |
           npm test
           node scripts/tests/extract-changelog.test.cjs
+          node scripts/tests/verify-release-manifest.test.cjs
           node tests/groupUiSmoke.test.js
