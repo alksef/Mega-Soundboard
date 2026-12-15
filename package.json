@@ -57,6 +57,9 @@
 			"name": "Mega Soundboard Package",
 			"description": "Mega Soundboard Package"
 		},
+		"nsis": {
+			"artifactName": "Mega-Soundboard-Setup-${version}.${ext}"
+		},
 		"linux": {
 			"category": "AudioVideo",
 			"icon": "out/res/icons",

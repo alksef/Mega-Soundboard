@@ -98,6 +98,33 @@ jobs:
       - name: Package Windows installer
         run: npx electron-builder -p never
 
+      - name: Verify installer matches latest.yml
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const yml = fs.readFileSync("dist/latest.yml", "utf8");
+            const pathMatch = yml.match(/^path:\s*(.+)$/m);
+            const urlMatch = yml.match(/^\s*-\s*url:\s*(.+)$/m);
+            const shaMatch = yml.match(/^\s*sha512:\s*(\S+)/m);
+            if (!pathMatch || !urlMatch || !shaMatch) {
+              throw new Error("dist/latest.yml is missing path, url, or sha512");
+            }
+            const exeName = pathMatch[1].trim();
+            const urlName = urlMatch[1].trim();
+            if (exeName !== urlName) {
+              throw new Error(`latest.yml path (${exeName}) !== files[0].url (${urlName})`);
+            }
+            if (!fs.existsSync(path.join("dist", exeName))) {
+              throw new Error(`Installer missing: dist/${exeName}`);
+            }
+            if (!fs.existsSync(path.join("dist", `${exeName}.blockmap`))) {
+              throw new Error(`Blockmap missing: dist/${exeName}.blockmap`);
+            }
+            console.log(`Verified ${exeName}, ${exeName}.blockmap, and SHA-512 in dist/latest.yml`);
+          '
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -166,6 +193,24 @@ jobs:
             exit 0
           fi
           gh release edit "$GITHUB_REF_NAME" --notes-file artifacts/release-notes.md
+
+      - name: Verify draft release assets match latest.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          EXPECTED=$(node -e '
+            const fs = require("fs");
+            const yml = fs.readFileSync("artifacts/latest.yml", "utf8");
+            const m = yml.match(/^path:\s*(.+)$/m);
+            if (!m) throw new Error("Missing path in artifacts/latest.yml");
+            console.log(m[1].trim());
+          ')
+          ASSETS=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')
+          echo "$ASSETS" | grep -Fxq "$EXPECTED" || { echo "::error::Missing asset $EXPECTED"; exit 1; }
+          echo "$ASSETS" | grep -Fxq "${EXPECTED}.blockmap" || { echo "::error::Missing asset ${EXPECTED}.blockmap"; exit 1; }
+          echo "$ASSETS" | grep -Fxq "latest.yml" || { echo "::error::Missing asset latest.yml"; exit 1; }
+          echo "Verified draft release assets match latest.yml ($EXPECTED)"
 
       - name: Publish release
         env:
