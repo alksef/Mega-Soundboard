@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0-alpha] - 2026-12-15
+
 ### Added
 - **Shuffle group playback mode** (`shuffle`):
   - Shuffles direct group items once per cycle so every sound plays once before repeating.
@@ -28,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added GitHub Actions workflows for `master` CI checks (`.github/workflows/ci.yml`) and tag-based Windows releases with changelog extraction (`.github/workflows/release.yml`).
 
 ### Changed
+- Updated Electron to 45 and TypeScript to 6. The fork now uses its own app ID and GitHub update source.
 - Compacted root `README.md` screenshots and added a dedicated **What's New in This Fork** summary.
 
 ### Fixed
