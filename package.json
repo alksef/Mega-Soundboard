@@ -1,6 +1,6 @@
 {
 	"name": "mega-soundboard",
-	"version": "2.0.0-alpha",
+	"version": "2.0.0-alpha.2",
 	"description": "Play and manage sounds with keybinds.",
 	"main": "out/main/main.js",
 	"scripts": {

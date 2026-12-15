@@ -9,23 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- **UI**: Updated the Audio Devices button icon to a speaker icon.
-- **CI**: Added the Electron UI smoke test (`tests/groupUiSmoke.test.js`) to the Windows CI workflow.
+## [2.0.0-alpha.2] - 2026-12-16
 
 ### Fixed
-- **Safe sound file moving & batch import**:
-  - Reserved unique filenames per import (`sound (1).mp3`, …) and switched moves to hard-link + unlink (with `COPYFILE_EXCL` + unlink fallback on `EXDEV`/unsupported filesystems) so existing files are never overwritten.
-  - Handled batch imports with `Promise.allSettled` so one locked or missing file is reported without cancelling or losing the rest of the batch.
-- **Atomic & serialized persistence**:
-  - Switched `DataAccess` writes (`Soundboards.json`, `Settings.json`, `PlaybackState.json`) to atomic temp-file writes with synchronous rename, serialized per-path async queues, and a shutdown sync barrier so interrupted or stale async writes never corrupt or overwrite newer data.
-  - Included `soundboard.uuid` in `Soundboard.getSavable()` so `uiLayoutPrefs` (splitter size, section collapse state, group sort order) survives restarts.
-  - Saved migrated soundboard data once on load when missing or duplicate UUIDs are generated.
-- **Playback progress, Overlap & AudioPlayer reliability**:
-  - Tracked every launched copy by a unique `instanceId` across IPC (`soundStarted`, `soundEnd`, `soundStartFailed`), keeping concurrent Overlap copies and `skipWhenPlaying` isolated.
-  - Committed only confirmed started launches before `flushSync()` on exit, tracked independent `Combine` branches, and preserved `Sequence`/`Shuffle` order when multiple unconfirmed Overlap launches fail in any order while pruning settled launch history.
-  - Made `AudioPlayer` instance removal idempotent, cancelled pending `createInstances()` loads on `Stop` (suppressing error UI for cancelled loads), and stopped started devices on partial multi-device `play()` failures.
-  - Preserved child `isPlaying` state when ungrouping a playing group.
+
+- Dropping multiple files opens the import dialog again. Moving files keeps existing files intact and gives duplicate names a numeric suffix.
+- If a file is locked or missing, the rest of the batch can still be imported. If saving the library fails, retrying in the import dialog saves the changes without adding the sounds again.
+- Settings, soundboards and playback progress are now saved atomically. Stable IDs preserve panel preferences across restarts.
+- Sequence and Shuffle keep track of overlapping sounds and nested groups independently. Failed starts roll back progress and confirmed playback is saved on exit.
+- Stop cancels sounds that are still loading. Ungrouping preserves the playback indicators of active sounds.
+- Windows installer filenames now match the update manifest. The release workflow checks installer hashes and attachment names before publication.
+
+### Changed
+
+- The Audio Devices button now uses a speaker icon.
+- Windows CI now runs the Electron UI smoke test.
 
 ## [2.0.0-alpha] - 2026-12-15
 
