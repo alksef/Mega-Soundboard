@@ -98,6 +98,7 @@ export class Soundboard implements IBaseContainer {
 
 	getSavable(): JSONObject {
 		return {
+			uuid: this.uuid, // The interface keeps per-soundboard settings by uuid: it must survive a restart.
 			name: this.name,
 			volume: this.volume,
 			keys: this.keys,

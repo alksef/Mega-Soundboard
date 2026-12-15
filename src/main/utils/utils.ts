@@ -116,21 +116,29 @@ export function withFreshUuids(data: JSONObject): JSONObject {
 	return copy;
 }
 
-/** Replaces duplicated uuids inside parsed save/package data with fresh ones, keeping every node unique. */
-export function dedupeUuids(data: unknown, seen: Set<string> = new Set<string>()): void {
+/** Gives every node of parsed save data a unique uuid, changing the data in place: nodes
+ * without one (old save files) get a new uuid, duplicated ones (copied or imported data)
+ * are replaced. Returns true when a uuid was added or replaced. */
+export function ensureUniqueUuids(data: unknown, seen: Set<string> = new Set<string>()): boolean {
 	if (Array.isArray(data)) {
-		for (const item of data) dedupeUuids(item, seen);
-	} else if (typeof data === "object" && data !== null) {
-		const obj = data as JSONObject;
-		const uuid = obj["uuid"];
-		if (typeof uuid === "string" && uuid.length > 0) {
-			if (seen.has(uuid)) {
-				obj["uuid"] = randomUUID();
-			} else {
-				seen.add(uuid);
-			}
+		let changed = false;
+		for (const item of data) {
+			if (ensureUniqueUuids(item, seen)) changed = true;
 		}
-		for (const value of Object.values(obj)) dedupeUuids(value, seen);
+		return changed;
 	}
+	if (typeof data !== "object" || data === null) return false;
+
+	const obj = data as JSONObject;
+	const uuid = obj["uuid"];
+	const isUnique = typeof uuid === "string" && uuid.length > 0 && !seen.has(uuid);
+	if (!isUnique) obj["uuid"] = randomUUID();
+	seen.add(obj["uuid"] as string);
+
+	let changed = !isUnique;
+	for (const value of Object.values(obj)) {
+		if (ensureUniqueUuids(value, seen)) changed = true;
+	}
+	return changed;
 }
 
