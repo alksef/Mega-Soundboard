@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **UI**: Updated the Audio Devices button icon to a speaker icon.
+- **CI**: Added the Electron UI smoke test (`tests/groupUiSmoke.test.js`) to the Windows CI workflow.
+
+### Fixed
+- **Safe sound file moving & batch import**:
+  - Reserved unique filenames per import (`sound (1).mp3`, …) and switched moves to hard-link + unlink (with `COPYFILE_EXCL` + unlink fallback on `EXDEV`/unsupported filesystems) so existing files are never overwritten.
+  - Handled batch imports with `Promise.allSettled` so one locked or missing file is reported without cancelling or losing the rest of the batch.
+- **Atomic & serialized persistence**:
+  - Switched `DataAccess` writes (`Soundboards.json`, `Settings.json`, `PlaybackState.json`) to atomic temp-file writes with synchronous rename, serialized per-path async queues, and a shutdown sync barrier so interrupted or stale async writes never corrupt or overwrite newer data.
+  - Included `soundboard.uuid` in `Soundboard.getSavable()` so `uiLayoutPrefs` (splitter size, section collapse state, group sort order) survives restarts.
+  - Saved migrated soundboard data once on load when missing or duplicate UUIDs are generated.
+- **Playback progress, Overlap & AudioPlayer reliability**:
+  - Tracked every launched copy by a unique `instanceId` across IPC (`soundStarted`, `soundEnd`, `soundStartFailed`), keeping concurrent Overlap copies and `skipWhenPlaying` isolated.
+  - Committed only confirmed started launches before `flushSync()` on exit, tracked independent `Combine` branches, and preserved `Sequence`/`Shuffle` order when multiple unconfirmed Overlap launches fail in any order while pruning settled launch history.
+  - Made `AudioPlayer` instance removal idempotent, cancelled pending `createInstances()` loads on `Stop` (suppressing error UI for cancelled loads), and stopped started devices on partial multi-device `play()` failures.
+  - Preserved child `isPlaying` state when ungrouping a playing group.
+
 ## [2.0.0-alpha] - 2026-12-15
 
 ### Added
