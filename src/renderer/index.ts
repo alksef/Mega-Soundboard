@@ -12,7 +12,7 @@ import {
 	PlayableItem,
 	GroupDragGhost,
 } from "./elements";
-import { MSModal, NewsModal, SettingsModal } from "./modals";
+import { MessageModal, MSModal, NewsModal, SettingsModal } from "./modals";
 import * as MessageQueue from "./messageQueue";
 import Utils from "./util/utils";
 import { UpdaterState } from "../shared/interfaces";
@@ -102,6 +102,12 @@ async function init(): Promise<void> {
 	window.events.loopSoundsChanged.addHandler(state => {
 		loopSoundsToggler.isOn = state;
 		MSR.instance.audioPlayer.setLoopState(state);
+	});
+	window.events.soundsAddFailed.addHandler(failures => {
+		const list = failures.map(reason => `<li>${Utils.escapeHtml(reason)}</li>`).join("");
+		void new MessageModal("Could not add sounds",
+			`These sounds were not added because their files could not be moved:` +
+			`<ul>${list}</ul>`, true).open();
 	});
 
 	MSR.instance.draggableManager.onDragUpdate.addHandler(handleDragMove);

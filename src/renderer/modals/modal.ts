@@ -134,14 +134,22 @@ export default abstract class Modal extends HTMLElement {
 		});
 	}
 
-	/** Promise completes after the animation finishes. */
+	/** Promise completes after the animation finishes (with a fallback if transitionend does not fire). */
 	private hide(): Promise<void> {
 		this.dispatchEvent(new CustomEvent("close"));
 		this.windowElement.classList.add("hidden");
 		this.dimmerElement.classList.add("hidden");
 
 		return new Promise(r => {
-			this.addEventListener("transitionend", () => r());
+			let settled = false;
+			const done = (): void => {
+				if (settled) return;
+				settled = true;
+				clearTimeout(timer);
+				r();
+			};
+			const timer = setTimeout(done, 300);
+			this.addEventListener("transitionend", done, { once: true });
 		});
 	}
 }

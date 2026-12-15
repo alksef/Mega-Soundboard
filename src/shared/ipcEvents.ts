@@ -19,6 +19,8 @@ class ConcreteEvents {
 	playablesAdded: ExposedEvent<PlayablesAddedArgs> | null = null;
 	playableChanged: ExposedEvent<IBaseData> | null = null;
 	playableRemoved: ExposedEvent<IBaseData> | null = null;
+	/** Reasons, one per file, why the sounds of an import could not be added. */
+	soundsAddFailed: ExposedEvent<string[]> | null = null;
 	groupProgressChanged: ExposedEvent<IGroupProgressView> | null = null;
 	soundboardAdded: ExposedEvent<SoundboardAddedArgs> | null = null;
 	soundboardChanged: ExposedEvent<ISoundboardData> | null = null;

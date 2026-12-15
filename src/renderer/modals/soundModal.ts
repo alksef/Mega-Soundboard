@@ -137,7 +137,12 @@ export default class SoundModal extends Modal {
 		this.loadedSound.keys = this.keysElement.keys;
 
 		if (this.isNew) {
-			this.parentUuid = await window.actions.addSounds([this.loadedSound], this.parentUuid, this.moveElement.isOn, this.index);
+			try {
+				this.parentUuid = await window.actions.addSounds([this.loadedSound], this.parentUuid, this.moveElement.isOn, this.index);
+			} catch {
+				// soundsAddFailed already notified the user; keep the modal open so they can retry.
+				return;
+			}
 		} else {
 			window.actions.editPlayable(this.loadedSound);
 		}

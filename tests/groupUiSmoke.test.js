@@ -813,7 +813,112 @@ async function pageSuite() {
 			"visible without a filter: " + visibleRowNames().join("|"));
 	});
 
-	// --- 11. Session health ---
+	// --- 11. MultiSoundModal drop import & full-failure handling (review-release-1fd0c79, P1 #2 & P2 #4) ---
+
+	await check("multisound: MultiSoundModal opens for two dropped WAVs, supports Close, Move sounds, Add, and handles full failure", async () => {
+		const waitFor = async (pred, label) => {
+			for (let i = 0; i < 40; i++) {
+				if (pred()) return;
+				await tick();
+			}
+			throw new Error("timeout waiting for " + (typeof label === "function" ? label() : label));
+		};
+		const origGetValid = window.actions.getValidSoundPaths;
+		const origGetData = window.actions.getSoundDataFromPaths;
+		const origAddSounds = window.actions.addSounds;
+		const origGetPathForFile = window.getPathForFile;
+		const rejections = [];
+		const onRejection = (e) => rejections.push(String(e && e.reason || e));
+		window.addEventListener("unhandledrejection", onRejection);
+
+		try {
+			let validCalls = 0;
+			let dataCalls = 0;
+			window.getPathForFile = (f) => f && f.name ? `C:/fake/${f.name}` : "";
+			window.actions.getValidSoundPaths = async (paths) => { validCalls++; return paths; };
+			window.actions.getSoundDataFromPaths = async (paths) => {
+				dataCalls++;
+				return paths.map((p, i) => ({
+					uuid: "drop-tmp-" + i,
+					name: p.split("/").pop().replace(/\.wav$/i, ""),
+					path: p,
+					volume: 1,
+					keys: [],
+				}));
+			};
+
+			const dropTarget = document.getElementById("droparea-addSoundboard");
+			assert(dropTarget, "ms-filedroparea drop target missing");
+			const fakeFiles = [{ name: "one.wav" }, { name: "two.wav" }];
+			const dropEvent = new Event("drop", { bubbles: true, cancelable: true });
+			Object.defineProperty(dropEvent, "dataTransfer", { value: { files: fakeFiles, items: fakeFiles } });
+
+			// 1) Open via drop -> Close returns null without calling addSounds.
+			let addCalls = 0;
+			window.actions.addSounds = async () => { addCalls++; return "sb-1"; };
+			await waitFor(() => $$(".modal").length === 0, "modals cleared");
+			dropTarget.dispatchEvent(dropEvent);
+			await waitFor(() => !!visibleModalByTitle("Adding 2 sounds"),
+				() => `open 1 (valid=${validCalls}, data=${dataCalls}, modals=${$$(".modal").length})`);
+			const modal1 = visibleModalByTitle("Adding 2 sounds");
+			assert(modal1 && modal1.isConnected, "MultiSoundModal must be connected in DOM");
+			const closeBtn = modalButton(modal1, "close");
+			assert(closeBtn, "Close button missing");
+			closeBtn.click();
+			await waitFor(() => $$(".modal").length === 0, "close 1");
+			assert(addCalls === 0, "Close must not call addSounds");
+
+			// 2) Re-open via drop -> toggle Move sounds -> Add calls addSounds with move=true.
+			let recordedAdd = null;
+			window.actions.addSounds = async (sounds, dest, move) => {
+				recordedAdd = { count: sounds.length, dest, move };
+				return "sb-1";
+			};
+			dropTarget.dispatchEvent(dropEvent);
+			await waitFor(() => !!visibleModalByTitle("Adding 2 sounds"), "open 2");
+			const modal2 = visibleModalByTitle("Adding 2 sounds");
+			const toggler = modal2.querySelector("ms-toggler");
+			assert(toggler, "Move sounds toggler missing");
+			toggler.click();
+			const addBtn2 = modalButton(modal2, "add");
+			assert(addBtn2, "Add button missing");
+			addBtn2.click();
+			await waitFor(() => $$(".modal").length === 0, "close 2");
+			assert(recordedAdd && recordedAdd.count === 2 && recordedAdd.move === true,
+				"expected addSounds(2, move=true), got " + JSON.stringify(recordedAdd));
+
+			// 3) Full import failure: emits soundsAddFailed + rejects -> 0 unhandledrejections, 1 error modal, modal stays open.
+			window.actions.addSounds = async () => {
+				smoke.emit("soundsAddFailed", ["one: EBUSY"]);
+				throw new Error("one: EBUSY");
+			};
+			dropTarget.dispatchEvent(dropEvent);
+			await waitFor(() => !!visibleModalByTitle("Adding 2 sounds"), "open 3");
+			const modal3 = visibleModalByTitle("Adding 2 sounds");
+			const addBtn3 = modalButton(modal3, "add");
+			addBtn3.click();
+			await waitFor(() => !!visibleModalByTitle("Could not add sounds"), "error modal");
+			await tick();
+			assert(rejections.length === 0, "unexpected unhandledrejection: " + rejections.join("; "));
+			assert($$(".modal .modal-window:not(.hidden)").length === 2, "expected only MultiSoundModal + 1 error modal");
+			assert(modal3.isConnected, "MultiSoundModal must stay open on failure for retry");
+
+			// Clean up open modals so reload check starts clean.
+			const errModal = visibleModalByTitle("Could not add sounds");
+			errModal.querySelector(".modal-footer button").click();
+			await waitFor(() => !visibleModalByTitle("Could not add sounds"), "close error modal");
+			modalButton(modal3, "close").click();
+			await waitFor(() => $$(".modal").length === 0, "close 3");
+		} finally {
+			window.removeEventListener("unhandledrejection", onRejection);
+			window.actions.getValidSoundPaths = origGetValid;
+			window.actions.getSoundDataFromPaths = origGetData;
+			window.actions.addSounds = origAddSounds;
+			window.getPathForFile = origGetPathForFile;
+		}
+	});
+
+	// --- 12. Session health ---
 
 	await check("session: no uncaught page errors during the whole run", () => {
 		assert(smoke.errors.length === 0, "page errors: " + smoke.errors.join(" | "));

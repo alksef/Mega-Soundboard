@@ -21,6 +21,7 @@ export default class MultiSoundModal extends Modal {
 		this.startIndex = startIndex;
 
 		this.modalTitle = `Adding ${soundData.length} sounds`;
+		await super.open();
 		return this.isSaved ? this.parentUuid : null; // This is set on save.
 	}
 
@@ -45,7 +46,12 @@ export default class MultiSoundModal extends Modal {
 
 	private async save(): Promise<void> {
 		if (!this.sounds) throw Error("Calling openForAdd is required.");
-		this.parentUuid = await window.actions.addSounds(this.sounds, this.parentUuid, this.moveToggler.isOn, this.startIndex);
+		try {
+			this.parentUuid = await window.actions.addSounds(this.sounds, this.parentUuid, this.moveToggler.isOn, this.startIndex);
+		} catch {
+			// soundsAddFailed already notified the user; keep the modal open so they can retry.
+			return;
+		}
 		this._isSaved = true;
 		this.close();
 	}

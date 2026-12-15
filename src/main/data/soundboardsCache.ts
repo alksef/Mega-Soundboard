@@ -1,4 +1,4 @@
-import { promises as fs } from "fs";
+import { constants as fsConstants, promises as fs } from "fs";
 import DataAccess from "./dataAccess";
 import EventSender from "../eventSender";
 import MS from "../ms";
@@ -7,11 +7,24 @@ import { isSoundboard, Soundboard } from "./models/soundboard";
 import { GroupMode, IBaseData, ISoundData, ISoundboardData } from "../../shared/models/dataInterfaces";
 import { Sound } from "./models/sound";
 import { IBase, IBaseChild, IBaseContainer, IContainer, isIBaseChild, isIContainer } from "./models/interfaces";
-import { getHierarchy } from "../utils/utils";
+import Utils, { getHierarchy } from "../utils/utils";
 import { ContainerSortedArgs, INameNode, PlayableAddedArgs } from "../../shared/interfaces";
 import { Group } from "./models/group";
 import UuidHierarchy from "./models/uuidHierarchy";
 import UuidTree from "./models/uuidTree";
+
+/** Number of name candidates tried for one moved file before its import is reported as failed. */
+const maxNameAttempts = 1000;
+
+/** Destination paths held by the imports running at the moment. */
+const reservedDestinations = new Set<string>();
+
+/** Identifies a path the way the file system does, so that two spellings of the same file
+ * (another case or separator on Windows) share one reservation. */
+function destinationKey(destinationPath: string): string {
+	const resolved = path.resolve(destinationPath);
+	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
 
 export default class SoundboardsCache {
 	constructor(public readonly soundboards: Soundboard[]) { }
@@ -19,30 +32,56 @@ export default class SoundboardsCache {
 	async addSounds(
 		sounds: ISoundData[], destinationId: string | null, move: boolean, startIndex?: number
 	): Promise<IBase & IContainer> {
-		const targetContainer = await this.getOrCreateContainer(destinationId);
-		if (!targetContainer) throw new Error("Destination container not found.");
+		// A destination given by uuid must exist before any file is moved. An import without
+		// one gets a new soundboard, but only further down: a failed import must not leave an
+		// empty soundboard behind.
+		let targetContainer: IBaseContainer | null = null;
+		if (destinationId !== null) {
+			targetContainer = await this.getOrCreateContainer(destinationId);
+			if (!targetContainer) throw new Error("Destination container not found.");
+		}
 		const destinationPath = MS.instance.settingsCache.settings.soundsLocation || MS.defaultSoundsPath;
-		let index = startIndex ?? targetContainer.getChildren().length + 1;
 
-		// Move the files first, so that the sounds only get added if all moves succeeded.
-		const moveTasks: Promise<void>[] = [];
+		// Move the files first, so that the sounds only get added once their files were moved.
 		const addedSounds: Sound[] = [];
+		const moveTasks: Promise<string>[] = [];
 		for (const soundData of sounds) {
 			const sound = Sound.fromData(soundData);
 			// Synthetic entries without a path must not break the valid part of an import.
 			if (typeof sound.path != "string" || sound.path.length === 0) continue;
-			if (move) {
-				const basename = path.basename(sound.path);
-				const soundDestination = path.join(destinationPath, basename);
-				moveTasks.push(this.moveSound(sound.path, soundDestination).then(() => {
-					sound.path = soundDestination;
-				}));
-			}
 			addedSounds.push(sound);
+			if (move) moveTasks.push(this.moveSound(sound.path, destinationPath));
 		}
-		await Promise.all(moveTasks);
 
-		for (const sound of addedSounds) {
+		// A file that cannot be moved (locked, deleted in the meantime) must not cancel the
+		// import of the others: wait for every move, add the sounds whose files were moved
+		// and report the failed ones.
+		let importedSounds = addedSounds;
+		const failures: string[] = [];
+		if (move) {
+			const failedSounds = new Set<Sound>();
+			(await Promise.allSettled(moveTasks)).forEach((result, i) => {
+				const sound = addedSounds[i]!;
+				if (result.status === "fulfilled") sound.path = result.value;
+				else {
+					const reason: unknown = result.reason;
+					failedSounds.add(sound);
+					failures.push(`${sound.getName()}: ${reason instanceof Error ? reason.message : String(reason)}`);
+				}
+			});
+			importedSounds = addedSounds.filter(sound => !failedSounds.has(sound));
+		}
+
+		if (failures.length > 0) EventSender.send("soundsAddFailed", failures);
+
+		// Nothing could be imported: the caller learns why, and nothing else has changed.
+		if (importedSounds.length === 0 && failures.length > 0) throw new Error(failures.join("\n"));
+
+		targetContainer ??= await this.getOrCreateContainer(destinationId);
+		if (!targetContainer) throw new Error("Destination container not found.");
+		let index = startIndex ?? targetContainer.getChildren().length + 1;
+
+		for (const sound of importedSounds) {
 			targetContainer.addChild(sound, index);
 			EventSender.send("playablesAdded", {
 				parentUuid: targetContainer.getUuid(),
@@ -419,16 +458,74 @@ export default class SoundboardsCache {
 		return playables.length > 0 ? playables[0]! : null;
 	}
 
-	private async moveSound(currentPath: string, newPath: string): Promise<void> {
-		if (path.resolve(currentPath) === path.resolve(newPath)) return;
-		await fs.mkdir(path.dirname(newPath), { recursive: true });
-		try {
-			await fs.rename(currentPath, newPath);
-		} catch (error) {
-			// rename cannot move a file across devices, fall back to copying and deleting instead.
-			if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-			await fs.copyFile(currentPath, newPath);
-			await fs.unlink(currentPath);
+	/** Moves a file into a directory without ever replacing an existing file. The file keeps
+	 * its name when it is free in the destination, otherwise a counter is appended
+	 * ("sound (1).mp3"). Returns the path the file was moved to. */
+	private async moveSound(currentPath: string, destinationDir: string): Promise<string> {
+		const name = path.basename(currentPath);
+		// The file already is at its destination, e.g. it was imported again from the sounds location.
+		if (destinationKey(currentPath) === destinationKey(path.join(destinationDir, name))) return currentPath;
+
+		await fs.mkdir(destinationDir, { recursive: true });
+		for (let attempt = 1; ; attempt++) {
+			const destination = await this.reserveDestination(destinationDir, name, attempt);
+			try {
+				if (await this.moveWithoutReplacing(currentPath, destination)) return destination;
+			} finally {
+				reservedDestinations.delete(destinationKey(destination));
+			}
+			if (attempt >= maxNameAttempts) {
+				throw new Error(`No free name could be found for "${name}" in "${destinationDir}".`);
+			}
 		}
+	}
+
+	/** Reserves a free name for a file: its own name, then "name (n).ext", starting at the
+	 * attempt-th candidate. Names reserved by imports running in parallel and names already
+	 * present on disk are skipped, so parallel imports never pick the same name. */
+	private async reserveDestination(destinationDir: string, name: string, attempt: number): Promise<string> {
+		const parsed = path.parse(name);
+		for (let counter = attempt; ; counter++) {
+			const candidateName = counter === 1 ? name : `${parsed.name} (${counter - 1})${parsed.ext}`;
+			const candidate = path.join(destinationDir, candidateName);
+			const key = destinationKey(candidate);
+			if (reservedDestinations.has(key)) continue;
+			// Taken synchronously, before the disk check yields: a parallel import that reaches
+			// the same name in the meantime finds it reserved.
+			reservedDestinations.add(key);
+			if (!await Utils.isPathAccessible(candidate)) return candidate;
+			reservedDestinations.delete(key);
+		}
+	}
+
+	/** Moves a file to a reserved destination, refusing to replace anything. Returns false
+	 * when the name was taken in the meantime by another program. */
+	private async moveWithoutReplacing(currentPath: string, destination: string): Promise<boolean> {
+		try {
+			try {
+				// A hard link is the same-volume equivalent of rename, but unlike rename it
+				// fails instead of replacing an existing file.
+				await fs.link(currentPath, destination);
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === "EEXIST") throw error;
+				// A hard link cannot cross devices (EXDEV) and some file systems do not support
+				// it: copy exclusively instead and delete the original below.
+				await fs.copyFile(currentPath, destination, fsConstants.COPYFILE_EXCL);
+			}
+		} catch (error) {
+			// Both primitives refuse to replace an existing file.
+			if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+			throw error;
+		}
+
+		try {
+			await fs.unlink(currentPath);
+		} catch (error) {
+			// The original cannot be removed (e.g. it is locked): undo the move, so that no
+			// unregistered copy is left behind and the import can be repeated later.
+			await fs.unlink(destination).catch(() => undefined);
+			throw error;
+		}
+		return true;
 	}
 }
