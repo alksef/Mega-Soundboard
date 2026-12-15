@@ -13,7 +13,7 @@ import { Soundboard } from "./data/models/soundboard";
 import AudioManager from "./managers/audioManager";
 import { IPlayableArgs } from "../shared/interfaces";
 
-app.setAppUserModelId("com.tom4nt.megasoundboard");
+app.setAppUserModelId("com.alksef.megasoundboard");
 app.commandLine.appendSwitch("force-color-profile", "srgb");
 app.commandLine.appendSwitch("disable-features", "ColorCorrectRendering");
 app.commandLine.appendSwitch("disable-color-correct-rendering");

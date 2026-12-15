@@ -268,11 +268,11 @@ const implementer: Actions = {
 	},
 
 	openRepo() {
-		void shell.openExternal("https://github.com/Tom4nt/Mega-Soundboard");
+		void shell.openExternal("https://github.com/alksef/Mega-Soundboard");
 	},
 
 	openFeedback() {
-		void shell.openExternal("https://github.com/Tom4nt/Mega-Soundboard/issues/new/choose");
+		void shell.openExternal("https://github.com/alksef/Mega-Soundboard/issues/new/choose");
 	},
 
 	async browseSounds() {

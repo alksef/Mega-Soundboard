@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added `PlaybackStateCache` to persist `Sequence` and `Shuffle` progress across app restarts.
   - Stabilized sound and group UUID serialization on load and ensured copied groups start with independent progress.
   - Skipped triggers (`skipWhenPlaying`) and failed playback starts do not consume a turn.
-- **Split Sounds & Groups UI** *(in progress)*:
+- **Split Sounds & Groups UI**:
   - Dedicated Sounds grid and expandable Groups list on the same panel with saved layout preferences, inline group creation, drag-and-drop between sounds and groups, and live progress counters.
 - **Documentation & CI/CD**:
   - Updated repository metadata, links, and issue templates for `alksef/Mega-Soundboard`.

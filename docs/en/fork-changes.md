@@ -34,9 +34,9 @@ Fixed three issues when importing audio with **Move sound** / **Move sounds** en
 - **Immediate UI sync**: emits updated `sound.asData()` paths after moving so newly added sounds play immediately without restarting the app.
 - **Cross-drive moves on Windows**: handles `EXDEV` errors (e.g., moving from `D:\` to `C:\`) by falling back to copy + unlink.
 
-## 5. Split Sounds & Groups Panel UI *(in progress)*
+## 5. Split Sounds & Groups Panel UI
 
-Active work to replace the combined root tile list with a dedicated two-section layout on the same panel:
+Replaced the combined root tile list with a dedicated two-section layout on the same panel:
 - Top **Sounds** grid and bottom expandable **Groups** list with a draggable splitter and saved layout preferences.
 - Inline group creation (`Shuffle` by default), empty groups support, per-item playback controls, and live `playedCount / totalCount` progress indicators.
 - Explicit drag-and-drop between sounds, groups, and disk files, plus progress preservation when reordering items inside a group.

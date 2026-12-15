@@ -61,6 +61,6 @@ Each group has a **Busy Policy** setting:
   - Immediately updates the UI with the moved file path so sounds play right away without restarting.
   - Safely handles cross-drive moves on Windows (`EXDEV`) via copy + remove fallback.
 
-## 6. Split Sounds & Groups UI *(in progress)*
+## 6. Split Sounds & Groups UI
 
-Active development in this fork is introducing a unified panel layout where **Sounds** (grid) and **Groups** (expandable list) are visible together on the same panel, with inline group creation, drag-and-drop between sounds and groups, per-item controls, and live `playedCount / totalCount` cycle indicators.
+The panel layout displays **Sounds** (grid) and **Groups** (expandable list) together on the same panel, with inline group creation, drag-and-drop between sounds and groups, per-item controls, and live `playedCount / totalCount` cycle indicators.

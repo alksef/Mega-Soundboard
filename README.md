@@ -32,7 +32,7 @@ This fork extends the original [Mega Soundboard](https://github.com/Tom4nt/Mega-
 - **Per-group busy policy** — configure a group to skip repeated triggers while it is already playing instead of overlapping or interrupting itself.
 - **Persistent group playback progress** — `Sequence` and `Shuffle` progress is saved across app restarts with stabilized sound/group UUIDs.
 - **Reliable file moving (`Move sound`)** — falls back to the default `Sounds` folder when `soundsLocation` is not explicitly saved, syncs updated paths to the UI immediately, and safely handles cross-drive moves (`EXDEV` on Windows).
-- **Split Sounds & Groups UI *(in progress)*** — dedicated Sounds grid and expandable Groups list on the same panel, inline group creation, drag-and-drop between sounds and groups, and live cycle counters.
+- **Split Sounds & Groups UI** — dedicated Sounds grid and expandable Groups list on the same panel, inline group creation, drag-and-drop between sounds and groups, and live cycle counters.
 
 Full documentation:
 - Features: [English](docs/en/features.md) · [Русский](docs/ru/features.md)
