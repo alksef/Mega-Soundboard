@@ -10,6 +10,7 @@ import {
 	FileDropArea,
 	PlayableList,
 	PlayableItem,
+	GroupDragGhost,
 } from "./elements";
 import { MSModal, NewsModal, SettingsModal } from "./modals";
 import * as MessageQueue from "./messageQueue";
@@ -22,6 +23,7 @@ import Message from "../shared/models/message";
 import AudioPlayer from "./audioPlayer";
 import MSR from "./msr";
 import { DragEventArgs } from "./draggableManager";
+import UiLayoutPrefs from "./util/uiLayoutPrefs";
 
 //#region Elements
 
@@ -38,16 +40,13 @@ let addSoundboardDropArea !: FileDropArea;
 //#region Right
 let searchBox!: SearchBox;
 let playableList!: PlayableList;
-let addSoundButton!: HTMLButtonElement;
 let openFolderButton!: HTMLButtonElement;
-let sortButton!: HTMLButtonElement;
 
 //#region Action Panel
 let deviceSettings!: HTMLDivElement;
 let quickSettings!: HTMLDivElement;
 let deviceSettingsButton!: HTMLButtonElement;
 let quickSettingsButton!: HTMLButtonElement;
-let randomSoundButton!: HTMLButtonElement;
 let stopAllButton!: HTMLButtonElement;
 
 //#region Devices
@@ -81,6 +80,8 @@ async function init(): Promise<void> {
 
 	getElementReferences();
 	addElementListeners();
+	void initLogoTooltip();
+	initSidebarResizer();
 	initVolumeSliders();
 
 	MessageQueue.setHost(messageHost);
@@ -125,6 +126,14 @@ async function init(): Promise<void> {
 	}
 }
 
+async function initLogoTooltip(): Promise<void> {
+	const version = await window.actions.getVersion();
+	const tooltip = new Tooltip();
+	tooltip.side = "right";
+	tooltip.tooltipText = `Mega Soundboard v${version}`;
+	tooltip.attach(msbutton);
+}
+
 function initVolumeSliders(): void {
 	mainDeviceVolumeSlider.max = 1;
 	mainDeviceVolumeSlider.step = 0.01;
@@ -136,7 +145,6 @@ function initVolumeSliders(): void {
 }
 
 function updatePlayableListButtons(isLinked: boolean): void {
-	addSoundButton.style.display = isLinked ? "none" : "";
 	openFolderButton.style.display = isLinked ? "" : "none";
 }
 
@@ -178,15 +186,12 @@ function getElementReferences(): void {
 
 	searchBox = document.getElementById("searchbox") as SearchBox;
 	playableList = document.getElementById("soundlist") as PlayableList;
-	addSoundButton = document.getElementById("add-sound-button") as HTMLButtonElement;
 	openFolderButton = document.getElementById("open-folder-button") as HTMLButtonElement;
-	sortButton = document.getElementById("sort-button") as HTMLButtonElement;
 
 	deviceSettings = document.getElementById("devicesettings") as HTMLDivElement;
 	quickSettings = document.getElementById("quicksettings") as HTMLDivElement;
 	deviceSettingsButton = document.getElementById("btndevicesettings") as HTMLButtonElement;
 	quickSettingsButton = document.getElementById("btnquicksettings") as HTMLButtonElement;
-	randomSoundButton = document.getElementById("btn-randomsound") as HTMLButtonElement;
 	stopAllButton = document.getElementById("button-stopAll") as HTMLButtonElement;
 
 	mainDeviceDropdown = deviceSettings.querySelector("#dropdown-mainDevice") as Dropdown;
@@ -255,19 +260,10 @@ function addElementListeners(): void {
 		window.actions.installUpdate();
 	});
 
-	addSoundButton.addEventListener("click", () => {
-		void browseAndAddSounds();
-	});
-
 	openFolderButton.addEventListener("click", async () => {
 		const currentSoundboard = await window.actions.getCurrentSoundboard();
 		if (currentSoundboard?.linkedFolder)
 			window.location.href = currentSoundboard.linkedFolder;
-	});
-
-	sortButton.addEventListener("click", async () => {
-		const currentSoundboard = await window.actions.getCurrentSoundboard();
-		if (currentSoundboard) void window.actions.sortSoundboard(currentSoundboard.uuid);
 	});
 
 	searchBox.onInput.addHandler(v => {
@@ -287,10 +283,6 @@ function addElementListeners(): void {
 	});
 
 	//#region Action Panel
-
-	randomSoundButton.addEventListener("click", () => {
-		void window.actions.executeQuickAction("playRandomSound");
-	});
 
 	stopAllButton.addEventListener("click", () => {
 		window.actions.stopAll();
@@ -385,15 +377,6 @@ function closeActionPanelContainers(e: MouseEvent): void {
 	}
 }
 
-async function browseAndAddSounds(): Promise<void> {
-	const sb = await window.actions.getCurrentSoundboard();
-	if (sb?.linkedFolder === null) {
-		const paths = await window.actions.browseSounds();
-		await Actions.addSounds(paths, sb.uuid);
-		window.actions.setCurrentSoundboard(sb.uuid);
-	}
-}
-
 function showPlayableDragTutorial(): void {
 	const htmlMessage = `
         <p>Hold <kbd>CTRL</kbd> to copy.</p>
@@ -415,12 +398,75 @@ function showPlayableDragTutorial(): void {
 	});
 }
 
+//#region Sidebar resizing
+
+const sidebarMinWidth = 180;
+const sidebarMaxWidth = 500;
+const rightPanelMinWidth = 280;
+const sidebarResizerWidth = 6;
+
+let sidebarResizer!: HTMLDivElement;
+let panelLeft!: HTMLDivElement;
+
+function initSidebarResizer(): void {
+	sidebarResizer = document.getElementById("sidebar-resizer") as HTMLDivElement;
+	panelLeft = document.getElementById("panel-left") as HTMLDivElement;
+
+	// Restore the saved width, clamped against the current window size.
+	const savedWidth = UiLayoutPrefs.getSidebarWidth();
+	if (savedWidth !== null) applySidebarWidth(savedWidth);
+
+	sidebarResizer.addEventListener("mousedown", e => {
+		if (e.button !== 0) return;
+		e.preventDefault();
+
+		const startX = e.clientX;
+		const startWidth = panelLeft.offsetWidth;
+		sidebarResizer.classList.add("dragging");
+		document.body.classList.add("sidebar-resizing");
+
+		const onMouseMove = (ev: MouseEvent): void => applySidebarWidth(startWidth + ev.clientX - startX);
+		const onMouseUp = (): void => {
+			window.removeEventListener("mousemove", onMouseMove);
+			window.removeEventListener("mouseup", onMouseUp);
+			sidebarResizer.classList.remove("dragging");
+			document.body.classList.remove("sidebar-resizing");
+			UiLayoutPrefs.setSidebarWidth(panelLeft.offsetWidth);
+		};
+
+		window.addEventListener("mousemove", onMouseMove);
+		window.addEventListener("mouseup", onMouseUp);
+	});
+
+	// Keep the right panel usable when the window gets narrower.
+	window.addEventListener("resize", () => applySidebarWidth(panelLeft.offsetWidth));
+}
+
+/** Applies the sidebar width, clamped to its bounds and the available window width. */
+function applySidebarWidth(width: number): void {
+	const maxAvailable = window.innerWidth - rightPanelMinWidth - sidebarResizerWidth;
+	const clamped = Math.min(sidebarMaxWidth, Math.max(sidebarMinWidth, Math.min(width, maxAvailable)));
+	panelLeft.style.width = `${clamped}px`;
+}
+
+//#endregion
+
 //#endregion
 
 //#region Handlers
 
 const handleDragMove = (e: DragEventArgs): void => {
 	const g = e.ghost;
+	if (g instanceof GroupDragGhost) {
+		const overAddSoundboard = document.elementsFromPoint(e.pos.x, e.pos.y).includes(addSoundboardButton);
+		if (overAddSoundboard && !g.payload.isGroupDrag) {
+			// A child sound dropped here moves to a new soundboard (handled on drag end).
+			playableList.dragItemOutside();
+		} else {
+			playableList.dragItem(e.pos, g);
+		}
+		return;
+	}
 	if (!(g instanceof PlayableItem)) return;
 
 	const pointElements = document.elementsFromPoint(e.pos.x, e.pos.y);
@@ -436,6 +482,15 @@ const handleDragMove = (e: DragEventArgs): void => {
 
 const handleDragEnd = (e: DragEventArgs): void => {
 	const g = e.ghost;
+	if (g instanceof GroupDragGhost) {
+		const overAddSoundboard = document.elementsFromPoint(e.pos.x, e.pos.y).includes(addSoundboardButton);
+		if (overAddSoundboard && !g.payload.isGroupDrag) {
+			window.actions.copyOrMovePlayable(g.payload.playable.uuid, null, !g.payload.inCopyMode, 0);
+		} else {
+			playableList.dropItem(e.pos, g);
+		}
+		return;
+	}
 	if (!(g instanceof PlayableItem)) return;
 
 	const pointElements = document.elementsFromPoint(e.pos.x, e.pos.y);

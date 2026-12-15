@@ -53,6 +53,10 @@ export class Soundboard implements IBaseContainer {
 		this.container.addChild(playable, index);
 	}
 
+	moveChild(playable: IBaseChild, index?: number | undefined): void {
+		this.container.moveChild(playable, index);
+	}
+
 	removeChild(playable: IBaseChild): void {
 		playable.parent = undefined;
 		this.container.removeChild(playable);
@@ -66,8 +70,21 @@ export class Soundboard implements IBaseContainer {
 		return this.container.findChildrenRecursive(predicate);
 	}
 
+	/** Sorts only the single sounds of the soundboard: groups keep their positions
+	 * (and their contents stay untouched), so the manual group order survives. */
 	sortChildren(): void {
-		this.container.sortChildren();
+		const children = [...this.getChildren()];
+		const sounds = children.filter(c => !isIContainer(c)).sort((a, b) => a.compare(b));
+		if (sounds.length < 2) return;
+
+		// Rebuild the full order: groups stay in place, sounds take the remaining slots sorted.
+		let soundIndex = 0;
+		const targetOrder = children.map(child => isIContainer(child) ? child : sounds[soundIndex++]!);
+		// Applying the permutation front to back: each child is moved to its final index,
+		// so already placed children and the relative order of groups are never disturbed.
+		for (let i = 0; i < targetOrder.length; i++) {
+			this.moveChild(targetOrder[i]!, i);
+		}
 	}
 
 	compare(other: IBaseChild): number {
@@ -177,7 +194,8 @@ export class Soundboard implements IBaseContainer {
 				if (!soundWithPath) {
 					const info = new BaseProperties(randomUUID(), Utils.getNameFromFile(completeName), 1, []);
 					const s = new Sound(info, completeName);
-					container.addChild(s);
+					// Append at the end: without an index the new sound would land before the last child.
+					container.addChild(s, container.getChildren().length);
 					hasChanges = true;
 				}
 			}

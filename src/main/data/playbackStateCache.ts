@@ -51,6 +51,15 @@ export default class PlaybackStateCache {
 		this.scheduleSave();
 	}
 
+	/** Removes the persisted progress of groups that do not exist anymore (removed or ungrouped). */
+	drop(uuids: string[]): void {
+		let changed = false;
+		for (const uuid of uuids) {
+			if (this.groups.delete(uuid)) changed = true;
+		}
+		if (changed) this.scheduleSave();
+	}
+
 	/** Cancels any pending debounced save and writes the state synchronously. Used on graceful app exit. */
 	flushSync(): void {
 		if (this.saveTimer) {

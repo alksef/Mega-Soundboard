@@ -18,12 +18,28 @@ export default class Utils {
 	}
 
 	static getDataTransferFilePaths(dataTransfer: DataTransfer): string[] {
-		return Array.from(this.map(dataTransfer.files, x => x.path));
+		const paths = Array.from(dataTransfer.files, file => {
+			// File.path is undefined since Electron 32; the preload helper resolves it via webUtils.
+			if (typeof window.getPathForFile == "function") return window.getPathForFile(file);
+			const fallback = (file as { path?: unknown }).path;
+			return typeof fallback == "string" ? fallback : "";
+		});
+		return paths.filter(x => x.length > 0);
 	}
 
 	static getErrorMessage(error: unknown): string {
 		if (error instanceof Error) return error.message;
 		else return String(error);
+	}
+
+	/** Escapes a dynamic string for interpolation into innerHTML-based UI (modals and labels). */
+	static escapeHtml(text: string): string {
+		return text
+			.replace(/&/g, "&amp;")
+			.replace(/</g, "&lt;")
+			.replace(/>/g, "&gt;")
+			.replace(/"/g, "&quot;")
+			.replace(/'/g, "&#39;");
 	}
 
 	static waitForDocument(): Promise<void> {

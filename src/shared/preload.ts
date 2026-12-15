@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { Events, EventsMap } from "./ipcEvents";
 import { actionsKeys, Actions } from "./ipcActions";
 import { IInitialContent } from "./models/dataInterfaces";
@@ -28,6 +28,21 @@ function registerActions(): void {
 	contextBridge.exposeInMainWorld("actions", bridgeObject);
 }
 
+function registerFilePathHelper(): void {
+	// File.path is undefined since Electron 32; webUtils is the supported way to resolve it.
+	contextBridge.exposeInMainWorld("getPathForFile", (file: File): string => {
+		try {
+			const path = webUtils.getPathForFile(file);
+			return typeof path === "string" ? path : "";
+		}
+		catch {
+			// Not a real File object (e.g. a synthetic entry) — no path to resolve.
+			return "";
+		}
+	});
+}
+
 registerGetInitialContent();
 registerEvents();
 registerActions();
+registerFilePathHelper();

@@ -5,6 +5,7 @@
 	"main": "out/main/main.js",
 	"scripts": {
 		"build": "npx eslint src && npm run copy && npm run build-tsc && npm run bundle",
+		"test": "node tests/groupProgress.test.js",
 		"build-tsc": "tsc --build",
 		"start": "npm run build && electron .",
 		"startLast": "electron .",
@@ -15,7 +16,7 @@
 		"dist": "npm run build && electron-builder -p never",
 		"pub": "npm run build && electron-builder -p always"
 	},
-	"repository": "https://github.com/Tom4nt/Mega-Soundboard",
+	"repository": "https://github.com/alksef/Mega-Soundboard",
 	"author": "Tom4nt <tmsntns@gmail.com>",
 	"license": "ISC",
 	"devDependencies": {
@@ -47,7 +48,7 @@
 		],
 		"publish": {
 			"provider": "github",
-			"owner": "Tom4nt",
+			"owner": "alksef",
 			"private": "false",
 			"releaseType": "release"
 		},

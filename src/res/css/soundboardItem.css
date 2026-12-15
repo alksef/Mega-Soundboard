@@ -63,4 +63,7 @@ ms-soundboard .desc {
 
 ms-soundboard .icon {
 	color: var(--color-white);
+	font-size: 18px;
+	margin-left: 6px;
+	flex-shrink: 0;
 }

@@ -109,12 +109,15 @@ export class Sound implements IBaseChild, IDirectPlayable {
 
 	static *iterateSoundsFromPaths(paths: string[]): Generator<Sound> {
 		for (const path of paths) {
+			// Synthetic entries without a path must not break the valid part of an import.
+			if (typeof path != "string" || path.length === 0) continue;
 			const info = new BaseProperties(randomUUID(), Utils.getNameFromFile(path), 1, []);
 			yield new Sound(info, path);
 		}
 	}
 
 	static isValidSoundFile(path: string): boolean {
+		if (typeof path != "string" || path.length === 0) return false;
 		let ext = p.extname(path);
 		if (ext.startsWith(".")) ext = ext.substring(1);
 		return validSoundExts.includes(ext);

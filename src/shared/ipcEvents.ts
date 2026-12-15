@@ -9,7 +9,7 @@ import {
 	UpdaterState,
 	WindowState
 } from "./interfaces";
-import { IBaseData, ISettingsData, ISoundboardData, UuidHierarchyData } from "./models/dataInterfaces";
+import { IBaseData, IGroupProgressView, ISettingsData, ISoundboardData, UuidHierarchyData } from "./models/dataInterfaces";
 
 class ConcreteEvents {
 	keybindsStateChanged: ExposedEvent<boolean> | null = null;
@@ -19,6 +19,7 @@ class ConcreteEvents {
 	playablesAdded: ExposedEvent<PlayablesAddedArgs> | null = null;
 	playableChanged: ExposedEvent<IBaseData> | null = null;
 	playableRemoved: ExposedEvent<IBaseData> | null = null;
+	groupProgressChanged: ExposedEvent<IGroupProgressView> | null = null;
 	soundboardAdded: ExposedEvent<SoundboardAddedArgs> | null = null;
 	soundboardChanged: ExposedEvent<ISoundboardData> | null = null;
 	soundboardRemoved: ExposedEvent<ISoundboardData> | null = null;

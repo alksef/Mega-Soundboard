@@ -137,12 +137,25 @@ const implementer: Actions = {
 		});
 	},
 
+	async getContainerNames(uuid) {
+		return MS.instance.soundboardsCache.getContainerNames(uuid);
+	},
+
 	createGroup(mainUuid, secondUuid, copy) {
 		void MS.instance.soundboardsCache.createGroup(mainUuid, secondUuid, copy);
 	},
 
 	ungroupGroup(groupUuid) {
 		void MS.instance.soundboardsCache.unGroupGroup(groupUuid);
+	},
+
+	async createEmptyGroup(soundboardUuid, name, mode) {
+		const group = await MS.instance.soundboardsCache.createEmptyGroup(soundboardUuid, name, mode);
+		return group.asData();
+	},
+
+	async resetGroupProgress(groupUuid) {
+		await MS.instance.soundboardsCache.resetGroupProgress(groupUuid);
 	},
 
 	getSoundboard(uuid) {

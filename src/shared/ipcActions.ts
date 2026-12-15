@@ -1,5 +1,5 @@
-import { IPlayableArgs, NonOptional, UpdaterState } from "./interfaces";
-import { IBaseData, ISettingsData, ISoundData, ISoundboardData, OptionalSettings } from "./models/dataInterfaces";
+import { INameNode, IPlayableArgs, NonOptional, UpdaterState } from "./interfaces";
+import { GroupMode, IBaseData, IGroupData, ISettingsData, ISoundData, ISoundboardData, OptionalSettings } from "./models/dataInterfaces";
 import { ActionName } from "./quickActions";
 
 class ConcreteActions {
@@ -21,8 +21,11 @@ class ConcreteActions {
 	getPlayableRoot: ((uuid: string) => Promise<ISoundboardData | undefined>) | null = null;
 	getPlayable: ((uuid: string) => Promise<IPlayableArgs | undefined>) | null = null;
 	getContainerItems: ((uuid: string) => Promise<IPlayableArgs[]>) | null = null;
+	getContainerNames: ((uuid: string) => Promise<INameNode[]>) | null = null;
 	createGroup: ((mainUuid: string, secondUuid: string, copy: boolean) => void) | null = null;
 	ungroupGroup: ((groupUuid: string) => void) | null = null;
+	createEmptyGroup: ((soundboardUuid: string, name: string, mode?: GroupMode) => Promise<IGroupData>) | null = null;
+	resetGroupProgress: ((groupUuid: string) => Promise<void>) | null = null;
 
 	getSoundboard: ((uuid: string) => Promise<{ soundboard: ISoundboardData, isAlone: boolean }>) | null = null;
 	getNewSoundboard: (() => Promise<ISoundboardData>) | null = null;

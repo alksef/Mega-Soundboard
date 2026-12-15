@@ -2,6 +2,7 @@ import { Dropdown, KeyRecorder, Slider, TextField } from "../elements";
 import { Modal } from "../modals";
 import { GroupBusyPolicy, GroupMode, IGroupData } from "../../shared/models/dataInterfaces";
 import { DropDownItem } from "../elements/dropdown";
+import { confirmGroupDeletion } from "../util/groupDeletion";
 import Utils from "../util/utils";
 
 export default class GroupModal extends Modal {
@@ -16,6 +17,9 @@ export default class GroupModal extends Modal {
 
 	private loadedGroup?: IGroupData;
 	private isInLinkedSoundboard = false;
+	/** True while the delete confirmation is open on top: the editor must not
+	 * react to Escape, so a cancelled deletion leaves it open. */
+	private confirmingDeletion = false;
 
 	constructor() {
 		super(false);
@@ -34,7 +38,7 @@ export default class GroupModal extends Modal {
 	}
 
 	protected canCloseWithKey(): boolean {
-		return !this.keysElement.isRecording;
+		return !this.keysElement.isRecording && !this.confirmingDeletion;
 	}
 
 	protected connectedCallback(): void {
@@ -62,7 +66,7 @@ export default class GroupModal extends Modal {
 
 	protected getFooterButtons(): HTMLButtonElement[] {
 		this.okButton = Modal.getButton("ok", () => { void this.save(); }, false, false);
-		this.removeButton = Modal.getButton("remove", () => { this.removeGroup(); }, true, true);
+		this.removeButton = Modal.getButton("remove", () => { void this.removeGroup(); }, true, true);
 		this.ungroupButton = Modal.getButton("ungroup", () => { this.ungroup(); }, true, false);
 
 		const buttons = [
@@ -126,8 +130,17 @@ export default class GroupModal extends Modal {
 		this.close();
 	}
 
-	private removeGroup(): void {
+	private async removeGroup(): Promise<void> {
 		if (!this.loadedGroup) throw Error("Calling openForEdit is required.");
+		this.confirmingDeletion = true;
+		let confirmed: boolean;
+		try {
+			confirmed = await confirmGroupDeletion(this.loadedGroup);
+		} finally {
+			this.confirmingDeletion = false;
+		}
+		// Cancelled: leave the editor and the data unchanged.
+		if (!confirmed) return;
 		window.actions.deletePlayable(this.loadedGroup.uuid);
 		this.close();
 	}

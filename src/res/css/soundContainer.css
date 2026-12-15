@@ -19,6 +19,6 @@ ms-soundcontainer .dragdummy {
 	border-radius: 4px;
 }
 
-ms-soundlist>ms-soundcontainer {
+ms-soundlist .sounds-body>ms-soundcontainer {
 	min-height: 100%;
 }

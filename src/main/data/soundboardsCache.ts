@@ -4,11 +4,11 @@ import EventSender from "../eventSender";
 import MS from "../ms";
 import * as path from "path";
 import { isSoundboard, Soundboard } from "./models/soundboard";
-import { IBaseData, ISoundData, ISoundboardData } from "../../shared/models/dataInterfaces";
+import { GroupMode, IBaseData, ISoundData, ISoundboardData } from "../../shared/models/dataInterfaces";
 import { Sound } from "./models/sound";
 import { IBase, IBaseChild, IBaseContainer, IContainer, isIBaseChild, isIContainer } from "./models/interfaces";
 import { getHierarchy } from "../utils/utils";
-import { ContainerSortedArgs, PlayableAddedArgs } from "../../shared/interfaces";
+import { ContainerSortedArgs, INameNode, PlayableAddedArgs } from "../../shared/interfaces";
 import { Group } from "./models/group";
 import UuidHierarchy from "./models/uuidHierarchy";
 import UuidTree from "./models/uuidTree";
@@ -29,6 +29,8 @@ export default class SoundboardsCache {
 		const addedSounds: Sound[] = [];
 		for (const soundData of sounds) {
 			const sound = Sound.fromData(soundData);
+			// Synthetic entries without a path must not break the valid part of an import.
+			if (typeof sound.path != "string" || sound.path.length === 0) continue;
 			if (move) {
 				const basename = path.basename(sound.path);
 				const soundDestination = path.join(destinationPath, basename);
@@ -49,6 +51,7 @@ export default class SoundboardsCache {
 			});
 			index += 1;
 		}
+		this.captureProgress(targetContainer);
 
 		await DataAccess.saveSoundboards(this.soundboards);
 		return targetContainer;
@@ -58,14 +61,17 @@ export default class SoundboardsCache {
 		const playable = this.find(data.uuid);
 		if (!playable) throw new Error(`Playable with runtime UUID ${data.uuid} could not be found.`);
 		playable.edit(data);
-		EventSender.send("playableChanged", data);
+		if (playable instanceof Group) this.captureProgress(playable);
+		// The edited model state is authoritative: the incoming form data can carry
+		// a stale progress snapshot from when the editor was opened.
+		EventSender.send("playableChanged", playable.asData());
 		await DataAccess.saveSoundboards(this.soundboards);
 	}
 
 	async copyOrMove(
 		playableId: string, destinationId: string | null, destinationIndex: number, move: boolean
 	): Promise<IBaseContainer> {
-		let playable = this.find(playableId);
+		const playable = this.find(playableId);
 		if (!playable) throw new Error(`Object with runtime UUID ${playableId} could not be found.`);
 		if (!isIBaseChild(playable)) throw Error("Object cannot be moved because it is not an IBaseChild.");
 		const destination = await this.getOrCreateContainer(destinationId);
@@ -78,19 +84,32 @@ export default class SoundboardsCache {
 		}
 
 		const treeBefore = MS.instance.soundboardsCache.getGeneralTree();
+		const source = playable.parent!;
+		let inserted: IBaseChild;
 
 		if (move) {
-			playable.parent?.removeChild(playable);
+			if (sourceUuid === destinationId) {
+				// Atomic reorder inside the same parent: keeps the group playback progress intact.
+				destination.moveChild(playable, destinationIndex);
+			} else {
+				// Moving between parents applies the removal rules to the source group
+				// and the addition rules to the destination group.
+				source.removeChild(playable);
+				destination.addChild(playable, destinationIndex);
+			}
 			EventSender.send("playableRemoved", playable.asData());
+			inserted = playable;
 		} else {
-			playable = playable.copy();
+			inserted = playable.copy();
+			destination.addChild(inserted, destinationIndex);
 		}
 
-		destination.addChild(playable as IBaseChild, destinationIndex);
-		const isPlaying = MS.instance.audioManager.getPlayingInstanceCount(playableId) > 0;
+		// The inserted playable is the moved original or a copy with fresh uuids: query
+		// its own uuid, so a copy is never flagged as playing with the original's status.
+		const isPlaying = MS.instance.audioManager.getPlayingInstanceCount(inserted.getUuid()) > 0;
 		EventSender.send("playablesAdded", {
 			parentUuid: destinationId,
-			playables: [{ playable: playable.asData(), isPlaying }],
+			playables: [{ playable: inserted.asData(), isPlaying }],
 			index: destinationIndex,
 		});
 
@@ -98,6 +117,10 @@ export default class SoundboardsCache {
 			const treeAfter = MS.instance.soundboardsCache.getGeneralTree();
 			MS.instance.audioManager.notifyMove(treeBefore, treeAfter);
 		}
+
+		// Both affected groups keep an up-to-date progress snapshot, even before the next launch.
+		this.captureProgress(source);
+		this.captureProgress(destination);
 
 		await DataAccess.saveSoundboards(this.soundboards);
 		return destination;
@@ -107,8 +130,11 @@ export default class SoundboardsCache {
 		const object = this.find(uuid);
 		if (!object) throw new Error(`Object with runtime UUID ${uuid} could not be found.`);
 		if (!isIBaseChild(object) || !object.parent) return; // Cannot be removed because it's not in a parent.
+		const parent = object.parent;
 		MS.instance.audioManager.stop(uuid);
-		object.parent.removeChild(object);
+		parent.removeChild(object);
+		if (object instanceof Group) this.dropProgress(object);
+		this.captureProgress(parent);
 		EventSender.send("playableRemoved", object.asData());
 		await DataAccess.saveSoundboards(this.soundboards);
 	}
@@ -161,6 +187,7 @@ export default class SoundboardsCache {
 		const container = await this.getOrCreateContainer(uuid);
 		if (!container) throw new Error("Destination container not found.");
 		container.sortChildren();
+		this.captureProgress(container);
 		const args: ContainerSortedArgs = {
 			containerUuid: uuid,
 			itemsUuids: container.getChildren().map(p => p.getUuid()),
@@ -208,6 +235,26 @@ export default class SoundboardsCache {
 		return this.findRecursive(p => isIContainer(p) && p.getUuid() == uuid) as IBaseContainer | null;
 	}
 
+	/** Names of the direct and nested children of a container (Soundboard or Group), as a
+	 * tree. Lets the renderer search inside groups that were never loaded for display. */
+	getContainerNames(uuid: string): INameNode[] {
+		const container = this.getContainer(uuid);
+		if (!container) return [];
+
+		const toNameNode = (playable: IBaseChild): INameNode => {
+			if (!isIContainer(playable)) {
+				return { uuid: playable.getUuid(), name: playable.getName(), isGroup: false, children: [] };
+			}
+			return {
+				uuid: playable.getUuid(),
+				name: playable.getName(),
+				isGroup: true,
+				children: playable.getChildren().map(toNameNode),
+			};
+		};
+		return container.getChildren().map(toNameNode);
+	}
+
 	getGeneralTree(): UuidTree {
 		const root = {
 			getUuid: (): string => "",
@@ -240,10 +287,13 @@ export default class SoundboardsCache {
 		EventSender.send("playableRemoved", mainObject.asData());
 
 		const group = Group.getWithName(mainObject.getName());
-		group.addChild(mainObject);
-		group.addChild(secondObject.copy());
+		// Explicit positions: without an index the second child would land before the first one.
+		group.addChild(mainObject, 0);
+		group.addChild(secondObject.copy(), 1);
 
 		parent.addChild(group, index);
+		this.captureProgress(parent);
+		this.captureProgress(group);
 		EventSender.send("playablesAdded", {
 			playables: [{ playable: group.asData(), isPlaying: false }],
 			parentUuid: parent.getUuid(),
@@ -271,6 +321,9 @@ export default class SoundboardsCache {
 			index += 1;
 		}
 
+		if (container instanceof Group) this.dropProgress(container);
+		this.captureProgress(parent);
+
 		EventSender.send("playablesAdded", {
 			parentUuid: parent.getUuid(),
 			index: startIndex,
@@ -282,7 +335,51 @@ export default class SoundboardsCache {
 		await DataAccess.saveSoundboards(this.soundboards);
 	}
 
+	/** Creates an empty group with the specified mode as a direct child of the Soundboard. */
+	async createEmptyGroup(soundboardUuid: string, name: string, mode: GroupMode = "shuffle"): Promise<Group> {
+		const soundboard = this.soundboards.find(x => x.uuid === soundboardUuid);
+		if (!soundboard) throw Error(`Soundboard with runtime UUID ${soundboardUuid} could not be found.`);
+
+		// The append position must be computed before insertion and sent to the renderer:
+		// without an index the model would insert before the last child while the UI appends.
+		const index = soundboard.getChildren().length;
+		const group = Group.getWithName(name, mode);
+		soundboard.addChild(group, index);
+		this.captureProgress(group);
+		EventSender.send("playablesAdded", {
+			playables: [{ playable: group.asData(), isPlaying: false }],
+			parentUuid: soundboard.uuid,
+			index,
+			initialExpanded: true,
+		});
+		await DataAccess.saveSoundboards(this.soundboards);
+		return group;
+	}
+
+	/** Manually resets the playback progress of the specified group. */
+	async resetGroupProgress(groupUuid: string): Promise<void> {
+		const group = this.find(groupUuid);
+		if (!group || !(group instanceof Group)) throw Error(`Group with runtime UUID ${groupUuid} could not be found.`);
+		group.resetProgress();
+		this.captureProgress(group);
+	}
+
 	// ---
+
+	/** Stores an up-to-date progress snapshot of the specified container when it is a Group. */
+	private captureProgress(container: IBaseContainer): void {
+		if (container instanceof Group) {
+			MS.instance.playbackStateCache.capture(container);
+			EventSender.send("groupProgressChanged", container.getProgressView());
+		}
+	}
+
+	/** Removes the persisted progress of the specified group and of every group nested inside it. */
+	private dropProgress(group: Group): void {
+		const uuids = [group.getUuid(),
+			...group.findChildrenRecursive(c => c instanceof Group).map(c => c.getUuid())];
+		MS.instance.playbackStateCache.drop(uuids);
+	}
 
 	private async addSoundboardInternal(soundboard: Soundboard): Promise<void> {
 		this.soundboards.splice(0, 0, soundboard);

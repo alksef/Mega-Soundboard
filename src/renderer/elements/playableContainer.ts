@@ -8,6 +8,13 @@ import MSR from "../msr";
 import { DragEventArgs, DragPreStartArgs } from "../draggableManager";
 import ContainerHelper from "../util/containerHelper";
 
+/** Minimal shape a dropped item must expose: a grid PlayableItem ghost or a light
+ * GroupDragGhost dragged out of a GroupRow. */
+export interface DragGhostLike {
+	playable: IBaseData;
+	inCopyMode: boolean;
+}
+
 export default class PlayableContainer extends HTMLElement {
 	private readonly _loadedItems: PlayableItem[] = [];
 	private _dragDummyDiv!: HTMLDivElement;
@@ -25,6 +32,15 @@ export default class PlayableContainer extends HTMLElement {
 
 	public allowFileImport = true;
 
+	/** Optional filter for the loaded items: only playables passing it are displayed
+	 * and accepted by this container (e.g. the root container accepts everything but groups). */
+	public itemPredicate?: (data: IBaseData) => boolean;
+
+	/** All children of the backend container in backend order, including the ones hidden
+	 * by itemPredicate. Hidden entries are not displayed, but they occupy backend indices,
+	 * so every index crossing the IPC boundary needs a translation against this list. */
+	private _backendOrder: IBaseData[] = [];
+
 	private _filter = "";
 	public get filter(): string { return this._filter; }
 	public set filter(v: string) {
@@ -32,8 +48,17 @@ export default class PlayableContainer extends HTMLElement {
 		this.filterItems(v);
 	}
 
-	public get filteredItems(): PlayableItem[] {
-		return this._loadedItems.filter(i => !i.hidden);
+	/** Items currently shown in the grid: the loaded items minus the ones hidden by the
+	 * filter and the dragged item hidden during a move. Geometry-based drag indexes
+	 * (ContainerHelper, the drop dummy) count exactly this list, so every drop index
+	 * crossing the IPC boundary is translated against it, not against _loadedItems. */
+	public get visibleItems(): PlayableItem[] {
+		return this._loadedItems.filter(i => !i.hidden && i.style.display !== "none");
+	}
+
+	/** Number of the currently loaded (predicate-passing) items. */
+	public get itemCount(): number {
+		return this._loadedItems.length;
 	}
 
 	public constructor(
@@ -103,7 +128,9 @@ export default class PlayableContainer extends HTMLElement {
 
 	loadItems(playables: IPlayableArgs[]): void {
 		this.clear();
+		this._backendOrder = playables.map(p => p.data);
 		for (const playable of playables) {
+			if (!this.acceptsItem(playable.data)) continue;
 			this.addItem(playable.data, undefined, playable.isPlaying);
 		}
 		this.filterItems(this._filter);
@@ -188,28 +215,34 @@ export default class PlayableContainer extends HTMLElement {
 		this.updateCurrentSubContainer();
 	}
 
-	dragItem(pos: Point, item: PlayableItem): void {
+	dragItem(pos: Point, item: PlayableItem | DragGhostLike): void {
 		const index = this._containerHelper.getIndexAtPosition(pos);
-		let overElements = document.elementsFromPoint(pos.x, pos.y);
 		if (index === null) {
 			if (this._currSubContainer) this._currSubContainer.dragItem(pos, item);
 			this.dragItemOutside();
+			return;
+		}
 
-		} else {
-			if (this._currSubContainer) {
-				this._currSubContainer.dragItemOutside();
-			}
+		if (this._currSubContainer) {
+			this._currSubContainer.dragItemOutside();
+		}
 
+		if (item instanceof PlayableItem) {
 			item.canBeInGroupMode = this.allowGroupCreation;
 			if (item.inGroupMode) {
 				this.hideDragDummy();
 			} else {
 				this.showDragDummy();
 			}
-			this.updateLoadedDraggedItem();
-			this.updateDragDummyPosition(index);
+		} else {
+			// Ghosts from a GroupRow are plain inserts: no overlap grouping.
+			this.showDragDummy();
+		}
+		this.updateLoadedDraggedItem();
+		this.updateDragDummyPosition(index);
 
-			overElements = document.elementsFromPoint(pos.x, pos.y);
+		if (item instanceof PlayableItem) {
+			const overElements = document.elementsFromPoint(pos.x, pos.y);
 			if (item.inGroupMode) {
 				const playableAtMouse = overElements.find(i => i instanceof PlayableItem);
 				if (playableAtMouse instanceof PlayableItem && this.allowGroupCreation) {
@@ -228,15 +261,17 @@ export default class PlayableContainer extends HTMLElement {
 		this.hideDragDummy();
 	}
 
-	dropItem(pos: Point, dragElement: PlayableItem): void {
+	dropItem(pos: Point, dragElement: PlayableItem | DragGhostLike): void {
 		const newIndex = this._containerHelper.getIndexAtPosition(pos);
-		const elementsAtPoint = document.elementsFromPoint(pos.x, pos.y);
-		const playableAtPoint = elementsAtPoint.find(x => x instanceof PlayableItem);
 
 		if (newIndex === null) {
 			if (this._currSubContainer !== null) this._currSubContainer.dropItem(pos, dragElement);
 			return;
 		}
+
+		// Whether the source still occupies a grid cell and is counted by the drag index:
+		// during a move the dragged item is hidden, so the index then already excludes it.
+		const sourceCountsInGrid = this._loadedDraggedItem?.hidden !== true;
 
 		this.hideDragDummy();
 
@@ -245,18 +280,43 @@ export default class PlayableContainer extends HTMLElement {
 			this._loadedDraggedItem = null;
 		}
 
-		if (dragElement.groupTarget === "sound") {
-			if (playableAtPoint instanceof PlayableItem) {
-				window.actions.createGroup(playableAtPoint.playable.uuid, dragElement.playable.uuid, dragElement.inCopyMode);
+		if (dragElement instanceof PlayableItem) {
+			// Containers without group creation (the root sounds grid) never accept an overlap drop,
+			// even when the ghost still carries a group target left over from another container.
+			if (!this.allowGroupCreation) dragElement.groupTarget = "none";
+
+			if (dragElement.groupTarget === "sound") {
+				const elementsAtPoint = document.elementsFromPoint(pos.x, pos.y);
+				const playableAtPoint = elementsAtPoint.find(x => x instanceof PlayableItem);
+				if (playableAtPoint instanceof PlayableItem) {
+					window.actions.createGroup(playableAtPoint.playable.uuid, dragElement.playable.uuid, dragElement.inCopyMode);
+				}
+				return;
 			}
-		} else if (dragElement.groupTarget === "group") {
-			if (playableAtPoint instanceof PlayableItem) {
-				window.actions.copyOrMovePlayable(dragElement.playable.uuid, playableAtPoint.playable.uuid, !dragElement.inCopyMode, 0);
+			if (dragElement.groupTarget === "group") {
+				const elementsAtPoint = document.elementsFromPoint(pos.x, pos.y);
+				const playableAtPoint = elementsAtPoint.find(x => x instanceof PlayableItem);
+				if (playableAtPoint instanceof PlayableItem) {
+					window.actions.copyOrMovePlayable(dragElement.playable.uuid, playableAtPoint.playable.uuid, !dragElement.inCopyMode, 0);
+				}
+				return;
 			}
-		} else {
-			const destinationUUID = this.parentUuid;
-			window.actions.copyOrMovePlayable(dragElement.playable.uuid, destinationUUID, !dragElement.inCopyMode, newIndex);
 		}
+
+		const destinationUUID = this.parentUuid;
+		window.actions.copyOrMovePlayable(dragElement.playable.uuid, destinationUUID, !dragElement.inCopyMode, this.getAdjustedBackendIndex(newIndex, dragElement, sourceCountsInGrid));
+	}
+
+	/** Translates the drop position index into a backend child index and compensates
+	 * same-parent moves: the source is removed before the insertion, so targets after it
+	 * shift down by one. When the grid hid the dragged item during the move, the position
+	 * index already excludes the source and no compensation is applied. */
+	private getAdjustedBackendIndex(newIndex: number, dragElement: PlayableItem | DragGhostLike, sourceCountsInGrid: boolean): number {
+		const backendIndex = this.visibleIndexToBackendIndex(newIndex);
+		if (dragElement.inCopyMode || !sourceCountsInGrid) return backendIndex;
+		const sourceBackendIndex = this._backendOrder.findIndex(d => d.uuid === dragElement.playable.uuid);
+		if (sourceBackendIndex >= 0 && sourceBackendIndex < backendIndex) return backendIndex - 1;
+		return backendIndex;
 	}
 
 	// ---
@@ -274,7 +334,7 @@ export default class PlayableContainer extends HTMLElement {
 	}
 
 	private updateDragDummyPosition(index: number): void {
-		const item = this.filteredItems[index] ?? null;
+		const item = this.visibleItems[index] ?? null;
 		this._containerDiv.insertBefore(this._dragDummyDiv, item);
 	}
 
@@ -285,6 +345,53 @@ export default class PlayableContainer extends HTMLElement {
 		this._loadedItems.length = 0;
 		this._loadedDraggedItem = null;
 		this.updateMessage();
+	}
+
+	/** Whether an entry may be displayed and accepted by this container. */
+	private acceptsItem(data: IBaseData): boolean {
+		return !this.itemPredicate || this.itemPredicate(data);
+	}
+
+	/** Translates a backend child index into an index among the loaded items. */
+	private backendIndexToViewIndex(backendIndex: number): number {
+		let viewIndex = 0;
+		for (let i = 0; i < backendIndex && i < this._backendOrder.length; i++) {
+			const entry = this._backendOrder[i];
+			if (entry && this.acceptsItem(entry)) viewIndex++;
+		}
+		return viewIndex;
+	}
+
+	/** Translates a drop position index (an index among the displayed items) into a backend
+	 * child index. Appending (index === visible count) lands after the last displayed item. */
+	private visibleIndexToBackendIndex(viewIndex: number): number {
+		const anchor = this.visibleItems[viewIndex] ?? this.visibleItems[this.visibleItems.length - 1];
+		if (!anchor) return this._backendOrder.length;
+		const backendIndex = this._backendOrder.findIndex(d => d.uuid === anchor.playable.uuid);
+		if (backendIndex < 0) return this._backendOrder.length;
+		// Before the anchor when inserting into the middle, after it when appending.
+		return viewIndex < this.visibleItems.length ? backendIndex : backendIndex + 1;
+	}
+
+	/** Number of group entries located before the given backend child index,
+	 * used to derive the rank of a newly added group among the displayed groups. */
+	public countGroupsBefore(backendIndex: number): number {
+		let count = 0;
+		for (let i = 0; i < backendIndex && i < this._backendOrder.length; i++) {
+			const entry = this._backendOrder[i];
+			if (entry?.isGroup) count++;
+		}
+		return count;
+	}
+
+	/** Backend child index of the given playable, or -1 when it is not in this container. */
+	public backendIndexOf(uuid: string): number {
+		return this._backendOrder.findIndex(d => d.uuid === uuid);
+	}
+
+	/** Number of entries in the backend child order (sounds and groups together). */
+	public get backendOrderLength(): number {
+		return this._backendOrder.length;
 	}
 
 	private hasVisibleItems(): boolean {
@@ -319,7 +426,7 @@ export default class PlayableContainer extends HTMLElement {
 		this.hideDragDummy();
 		const paths = await Utils.getValidSoundPaths(e);
 		if (paths)
-			await Actions.addSounds(paths, this.parentUuid, index);
+			await Actions.addSounds(paths, this.parentUuid, this.visibleIndexToBackendIndex(index));
 	}
 
 	private async openSubContainer(under: PlayableItem): Promise<void> {
@@ -402,20 +509,28 @@ export default class PlayableContainer extends HTMLElement {
 
 	private handlePlayableAdded = (e: PlayablesAddedArgs): void => {
 		if (e.parentUuid === this.parentUuid) {
-			let index = e.index;
+			let index = e.index ?? this._backendOrder.length;
 			for (const playableArgs of e.playables) {
-				this.addItem(playableArgs.playable, index, playableArgs.isPlaying);
-				if (index !== undefined) index += 1;
+				// The backend order is kept in sync first, so the index translation is correct.
+				this._backendOrder.splice(Math.min(index, this._backendOrder.length), 0, playableArgs.playable);
+				if (this.acceptsItem(playableArgs.playable)) {
+					const viewIndex = this.backendIndexToViewIndex(index);
+					this.addItem(playableArgs.playable, viewIndex, playableArgs.isPlaying);
+				}
+				index += 1;
 			}
 		}
 	};
 
 	private handlePlayableRemoved = (e: IBaseData): void => {
+		const backendIndex = this._backendOrder.findIndex(d => d.uuid === e.uuid);
+		if (backendIndex >= 0) this._backendOrder.splice(backendIndex, 1);
 		this.removeItem(e.uuid);
 	};
 
 	private handleContainerSorted = (c: ContainerSortedArgs): void => {
 		if (this.parentUuid === c.containerUuid) {
+			this._backendOrder.sort((a, b) => c.itemsUuids.indexOf(a.uuid) - c.itemsUuids.indexOf(b.uuid));
 			this.sort(c.itemsUuids);
 		}
 	};

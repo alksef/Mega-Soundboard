@@ -1,0 +1,169 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  wait-for-ci:
+    name: Wait for successful CI
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait for CI on the tagged commit
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Release tags must use the format vMAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH"
+            exit 1
+          fi
+
+          deadline=$((SECONDS + 1200))
+
+          while (( SECONDS < deadline )); do
+            run_id=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&event=push&per_page=20" \
+              --jq '.workflow_runs | map(select(.head_branch == "master")) | sort_by(.created_at) | last | .id // empty')
+
+            if [[ -z "$run_id" ]]; then
+              echo "CI for ${GITHUB_SHA} has not appeared yet; waiting..."
+              sleep 15
+              continue
+            fi
+
+            status=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.status')
+            conclusion=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.conclusion // empty')
+            url=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}" --jq '.html_url')
+
+            if [[ "$status" != "completed" ]]; then
+              echo "CI is ${status}: ${url}"
+              sleep 15
+              continue
+            fi
+
+            if [[ "$conclusion" == "success" ]]; then
+              echo "CI succeeded: ${url}"
+              exit 0
+            fi
+
+            echo "CI concluded with '${conclusion}': ${url}"
+            exit 1
+          done
+
+          echo "Timed out waiting for CI for ${GITHUB_SHA}"
+          exit 1
+
+  build:
+    needs: wait-for-ci
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set version from tag
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          npm version --no-git-tag-version --allow-same-version "$VERSION"
+
+      - name: Build and test
+        run: |
+          npm run build
+          npm test
+
+      - name: Package Windows installer
+        run: npx electron-builder -p never
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: artifacts
+
+      - name: Extract release notes from CHANGELOG
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          node scripts/extract-changelog.cjs \
+            --version "$VERSION" \
+            --changelog CHANGELOG.md > artifacts/release-notes.md
+          if [[ -s artifacts/release-notes.md ]]; then
+            echo "Extracted $(wc -c < artifacts/release-notes.md) bytes for [$VERSION]"
+          else
+            echo "::warning::CHANGELOG.md has no section for [$VERSION]"
+          fi
+
+      - name: Create draft release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          files: |
+            artifacts/*.exe
+            artifacts/*.blockmap
+            artifacts/latest.yml
+          draft: true
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set release body from CHANGELOG
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [[ ! -s artifacts/release-notes.md ]]; then
+            echo "::warning::No CHANGELOG section for ${GITHUB_REF_NAME}; leaving release body unchanged"
+            exit 0
+          fi
+          CURRENT=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body 2>/dev/null || echo "")
+          if [[ "$CURRENT" == "$(cat artifacts/release-notes.md)" ]]; then
+            echo "Release body already matches CHANGELOG; nothing to update"
+            exit 0
+          fi
+          gh release edit "$GITHUB_REF_NAME" --notes-file artifacts/release-notes.md
+
+      - name: Publish release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

@@ -3,7 +3,7 @@ name: Bug report
 about: Create a report to help us improve
 title: ''
 labels: BUG
-assignees: Tom4nt
+assignees: alksef
 
 ---
 

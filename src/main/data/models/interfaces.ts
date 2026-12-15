@@ -16,6 +16,8 @@ export interface IBase {
 export interface IContainer {
 	getChildren(): readonly IBaseChild[];
 	addChild(child: IBaseChild, index?: number): void;
+	/** Moves a child to another index of the same container without removing and re-adding it. */
+	moveChild(child: IBaseChild, index?: number): void;
 	removeChild(child: IBaseChild): void;
 	contains(child: IBaseChild): boolean;
 	findChildrenRecursive(predicate: (p: IBaseChild) => boolean): readonly IBaseChild[];

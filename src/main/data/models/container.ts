@@ -18,6 +18,16 @@ export class Container implements IContainer {
 		child.parent = this.owner;
 	}
 
+	/** Atomically moves a child to another index of this container, so reorderings
+	 * do not have to go through removeChild/addChild. */
+	moveChild(child: IBaseChild, index?: number): void {
+		const currentIndex = this.children.indexOf(child);
+		if (currentIndex < 0) throw new Error("Child is not in this container.");
+		this.children.splice(currentIndex, 1);
+		if (index == undefined) index = this.children.length - 1;
+		this.children.splice(index, 0, child);
+	}
+
 	removeChild(child: IBaseChild): void {
 		const index = this.children.indexOf(child);
 		this.children.splice(index, 1);

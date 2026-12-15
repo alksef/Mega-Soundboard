@@ -1,4 +1,5 @@
 import { ActionName } from "../shared/quickActions";
+import { Group } from "./data/models/group";
 import EventSender from "./eventSender";
 import MS from "./ms";
 
@@ -15,7 +16,8 @@ export const actionBindings: QuickActionBindings = {
 		const ms = MS.instance;
 		const sb = ms.soundboardsCache.soundboards[ms.settingsCache.settings.selectedSoundboard];
 		if (!sb) throw new Error("Could not find the current soundboard.");
-		const items = sb.getChildren();
+		// Empty groups (with no sounds even through nested groups) have nothing to play: skip them.
+		const items = sb.getChildren().filter(item => !(item instanceof Group) || item.hasPlayableSounds());
 		if (items.length <= 0) return;
 		const index = Math.floor(Math.random() * items.length);
 		ms.audioManager.play(items[index]!.getUuid(), softError);

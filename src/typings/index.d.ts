@@ -12,5 +12,7 @@ declare global {
 		events: Events,
 		addListener: <T extends keyof Events>(name: T, f: (param: unknown) => void) => void;
 		getInitialContent: () => IInitialContent,
+		/** Resolves the absolute path of a dropped/selected File via webUtils in preload; "" when unavailable. */
+		getPathForFile: (file: File) => string,
 	}
 }

@@ -19,6 +19,7 @@ import PlayableContainer from "./elements/playableContainer";
 import PlayableItem from "./elements/playableItem";
 import PlayableList from "./elements/playableList";
 import DraggableHint from "./elements/draggableHint";
+import GroupRow, { GroupDragGhost } from "./elements/groupRow";
 
 export {
 	KeyRecorder,
@@ -41,6 +42,8 @@ export {
 	PlayableContainer,
 	PlayableItem,
 	PlayableList,
+	GroupRow,
+	GroupDragGhost,
 };
 
 const definitions: [string, CustomElementConstructor][] = [
@@ -64,6 +67,7 @@ const definitions: [string, CustomElementConstructor][] = [
 	["ms-filedroparea", FileDropArea],
 	["ms-soundcontainer", PlayableContainer],
 	["ms-draggablehint", DraggableHint],
+	["ms-grouprow", GroupRow],
 ];
 
 for (const d of definitions) {

@@ -5,9 +5,11 @@ import { JSONObject } from "./interfaces";
 export interface GroupProgress {
 	/** Mode at capture time. Progress is dropped when the group uses another mode. */
 	mode: GroupMode,
-	/** Uuids of the direct children at capture time, used to detect composition changes. */
+	/** Uuids of the direct children at capture time. On restore only the set of uuids must
+	 * match; the same entries in another order are accepted and the state is rebuilt by uuid. */
 	childUuids: string[],
-	/** Cursor of the sequence mode. -1 when nothing was played yet. */
+	/** Cursor of the sequence mode: index of the last played child, or the position in front
+	 * of the upcoming child after the latter was removed. -1 when nothing was played yet. */
 	sequenceIndex: number,
 	/** Planned order of the current shuffle cycle. */
 	shuffleOrder: string[],

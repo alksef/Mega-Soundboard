@@ -34,7 +34,7 @@ export default class ContainerHelper {
 		const itemsPerRow = this.getItemsPerRow();
 		const itemWidth = width / itemsPerRow;
 
-		const rowCount = this.container.filteredItems.length / itemsPerRow;
+		const rowCount = this.container.visibleItems.length / itemsPerRow;
 		rowIndex = Math.max(0, Math.min(rowCount, rowIndex));
 
 		let colIndex = Math.floor(posL.x / itemWidth);
@@ -65,14 +65,14 @@ export default class ContainerHelper {
 		const subContainer = this.getSubContainer();
 		if (!subContainer) return null;
 		const uuid = subContainer.parentUuid;
-		const item = this.container.filteredItems.find(x => x.playable.uuid === uuid);
+		const item = this.container.visibleItems.find(x => x.playable.uuid === uuid);
 		if (!item) return null;
 		const itemRowCol = this.getItemRowCol(item.playable.uuid);
 		return itemRowCol ? itemRowCol.row + 1 : null;
 	}
 
 	private getItemRowCol(uuid: string): RowCol | null {
-		const itemIndex = this.container.filteredItems.findIndex(x => x.playable.uuid === uuid);
+		const itemIndex = this.container.visibleItems.findIndex(x => x.playable.uuid === uuid);
 		if (itemIndex < 0) return null;
 		return this.indexToRowCol(itemIndex, this.getItemsPerRow());
 	}

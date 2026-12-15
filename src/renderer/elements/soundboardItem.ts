@@ -68,12 +68,14 @@ export default class SoundboardItem extends Draggable {
 		this.descriptionElement = desc;
 
 		const icon = document.createElement("i");
+		icon.classList.add("icon");
 		this.iconElement = icon;
-		if (this.soundboard.linkedFolder) icon.innerHTML = "link";
-
-		const tt = new Tooltip();
-		tt.tooltipText = "This soundboard is linked to a folder";
-		tt.attach(icon);
+		if (this.soundboard.linkedFolder) {
+			icon.innerHTML = "link";
+			const tt = new Tooltip();
+			tt.tooltipText = "This soundboard is linked to a folder";
+			tt.attach(icon);
+		}
 
 		this.append(indicator, title, desc, icon);
 
@@ -95,7 +97,7 @@ export default class SoundboardItem extends Draggable {
 		this.classList.remove("linked");
 		if (this.soundboard.linkedFolder) this.classList.add("linked");
 		this.descriptionElement.innerHTML = Keys.toKeyString(this.soundboard.keys);
-		this.iconElement.innerHTML = this.soundboard.linkedFolder ? "link" : "";
+		this.iconElement.innerHTML = this.soundboard.linkedFolder ? "link" : "graphic_eq";
 	}
 
 	setPlayingIndicatorState(state: boolean): void {

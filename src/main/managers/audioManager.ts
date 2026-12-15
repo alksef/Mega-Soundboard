@@ -25,6 +25,12 @@ type PendingLaunch = {
 	/** Progress of the group before the launch advanced its Sequence/Shuffle cursors.
 	 * Used to roll back failed starts so a variant is not consumed. */
 	progressBefore: GroupProgress,
+	/** Run generation of the group right after the launch advanced it. The rollback is only
+	 * applied while the generation still matches: a manual reset, a mode change or a newer
+	 * launch that happened in the meantime is not overwritten. Reorders and composition edits
+	 * keep the rollback applicable — the group then restores the snapshot by uuid or
+	 * reconciles it with the changed composition. */
+	runVersionAfter: number,
 	/** Uuids of the sounds the launch started. */
 	soundUuids: string[],
 };
@@ -53,9 +59,16 @@ export default class AudioManager {
 
 		// Reject busy "skipWhenPlaying" groups before stopping anything, so the current
 		// sound keeps playing and Sequence/Shuffle cursors do not advance.
-		if (base instanceof Group && base.busyPolicy === "skipWhenPlaying" && this.isSourceBusy(base.getUuid())) return;
+	if (base instanceof Group && base.busyPolicy === "skipWhenPlaying" && this.isSourceBusy(base.getUuid())) return;
 
-		const overlap = MS.instance.settingsCache.settings.quickActionStates.get("toggleSoundOverlap")!;
+	// An empty group (or one holding only empty nested groups) is a no-op: keep the current
+	// audio playing, leave the progress untouched and only report it as a soft error.
+	if (base instanceof Group && !base.hasPlayableSounds()) {
+		EventSender.send("playError", "The group is empty.");
+		return;
+	}
+
+	const overlap = MS.instance.settingsCache.settings.quickActionStates.get("toggleSoundOverlap")!;
 		if (!overlap) this.stopAllInternal();
 
 		const hierarchy = getHierarchy(base);
@@ -73,6 +86,8 @@ export default class AudioManager {
 			return;
 		}
 
+		if (group !== null) EventSender.send("groupProgressChanged", group.getProgressView());
+
 		const allUuids = [...hierarchy, ...playables.map(x => x.getUuid())];
 		const playData = {
 			sounds: playables.map(p => ({ uuid: p.getUuid(), path: p.getAudioPath(), volume: p.getVolume() })),
@@ -86,6 +101,7 @@ export default class AudioManager {
 			this.pendingLaunches.push({
 				group: group,
 				progressBefore: progressBefore,
+				runVersionAfter: group.getRunVersion(),
 				soundUuids: playData.sounds.map(x => x.uuid),
 			});
 		}
@@ -109,15 +125,35 @@ export default class AudioManager {
 	 * rolls back the group progress the launch had already advanced. */
 	startFailed(uuid: string): void {
 		// Roll back the most recent affected launch, so its consumed variant is not persisted.
+		let failedSourceUuid: string | null = null;
 		for (let i = this.pendingLaunches.length - 1; i >= 0; i--) {
 			const launch = this.pendingLaunches[i]!;
 			if (!launch.soundUuids.includes(uuid)) continue;
 			this.pendingLaunches.splice(i, 1);
-			launch.group.applyProgress(launch.progressBefore);
+			// Only roll back when no manual reset and no newer launch happened since: otherwise
+			// the stale snapshot would overwrite them. Reorders and composition edits do not
+			// block the rollback: the group restores the snapshot by uuid or reconciles it.
+			if (launch.group.getRunVersion() === launch.runVersionAfter) {
+				launch.group.undoLaunch(launch.progressBefore);
+				MS.instance.playbackStateCache.capture(launch.group);
+				EventSender.send("groupProgressChanged", launch.group.getProgressView());
+			}
+			failedSourceUuid = launch.group.getUuid();
 			break;
 		}
-		const instanceIndex = this.activeInstances.findIndex(i => i.soundUuid === uuid);
+		const instanceIndex = this.findLastInstanceIndex(uuid, failedSourceUuid);
 		if (instanceIndex >= 0) this.removeInstance(instanceIndex);
+	}
+
+	private findLastInstanceIndex(soundUuid: string, sourceUuid: string | null): number {
+		for (let i = this.activeInstances.length - 1; i >= 0; i--) {
+			const instance = this.activeInstances[i]!;
+			if (instance.soundUuid !== soundUuid) continue;
+			if (sourceUuid !== null && instance.sourceUuid !== sourceUuid) continue;
+			return i;
+		}
+		if (sourceUuid !== null) return this.findLastInstanceIndex(soundUuid, null);
+		return -1;
 	}
 
 	/** Stops all instances of the specified Playable. */

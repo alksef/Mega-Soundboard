@@ -38,12 +38,23 @@ export interface PlayablesAddedArgs {
 	playables: PlayableAddedArgs[],
 	parentUuid: string,
 	index?: number,
+	/** Set only when the playables were just created (never when moved): a new group is shown expanded immediately. */
+	initialExpanded?: boolean,
 }
 
 export interface SoundboardAddedArgs {
 	soundboard: ISoundboardData,
 	index?: number,
 	isCurrent: boolean,
+}
+
+/** Names-only snapshot of a playable and of everything nested inside it (a sound has no
+ * children). Lets the renderer search inside groups that were never loaded for display. */
+export interface INameNode {
+	uuid: string,
+	name: string,
+	isGroup: boolean,
+	children: INameNode[],
 }
 
 export interface ContainerSortedArgs {
