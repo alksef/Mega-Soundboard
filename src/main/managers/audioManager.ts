@@ -1,4 +1,5 @@
 import { ExposedEvent, Event } from "../../shared/events";
+import { Group } from "../data/models/group";
 import { IDirectPlayable, IDirectPlayableChild, isIBaseChild } from "../data/models/interfaces";
 import UuidTree from "../data/models/uuidTree";
 import EventSender from "../eventSender";
@@ -8,6 +9,14 @@ import { getHierarchy } from "../utils/utils";
 // The audio is actually played on the renderer process using HTMLAudioElement.
 // The audio manager is in the main process to have access to all the data.
 // Otherwise, we would have to send current playing sounds to the main process before loading a soundboard.
+/** An active playing instance, tied to the base (sound or group) it was launched from. */
+type PlayingInstance = {
+	/** Uuid of the sound being played. */
+	soundUuid: string,
+	/** Uuid of the base the instance was launched from. */
+	sourceUuid: string,
+};
+
 export default class AudioManager {
 	private currentKeyHoldHandle: string | null = null;
 
@@ -15,15 +24,25 @@ export default class AudioManager {
 	private readonly _onSingleInstanceChanged = new Event<IDirectPlayable | null>();
 	get onSingleInstanceChanged(): ExposedEvent<IDirectPlayable | null> { return this._onSingleInstanceChanged.expose(); }
 
+	/** Currently playing instances, tracked by sound uuid and launch source. */
+	private readonly activeInstances: PlayingInstance[] = [];
+
 	/** Uuids of currently playing instances. */
-	playingInstances: string[] = [];
+	get playingInstances(): string[] {
+		return this.activeInstances.map(x => x.soundUuid);
+	}
 
 	play(uuid: string, softError: boolean): void {
+		const base = MS.instance.soundboardsCache.find(uuid);
+		if (!base || !isIBaseChild(base)) throw Error("IBaseChild not found.");
+
+		// Reject busy "skipWhenPlaying" groups before stopping anything, so the current
+		// sound keeps playing and Sequence/Shuffle cursors do not advance.
+		if (base instanceof Group && base.busyPolicy === "skipWhenPlaying" && this.isSourceBusy(base.getUuid())) return;
+
 		const overlap = MS.instance.settingsCache.settings.quickActionStates.get("toggleSoundOverlap")!;
 		if (!overlap) this.stopAllInternal();
 
-		const base = MS.instance.soundboardsCache.find(uuid);
-		if (!base || !isIBaseChild(base)) throw Error("IBaseChild not found.");
 		const hierarchy = getHierarchy(base);
 
 		let playables: IDirectPlayableChild[] = [];
@@ -41,7 +60,7 @@ export default class AudioManager {
 			loops: MS.instance.settingsCache.settings.quickActionStates.get("toggleSoundLooping")!
 		};
 
-		this.playingInstances.push(...playData.sounds.map(x => x.uuid));
+		this.activeInstances.push(...playData.sounds.map(x => ({ soundUuid: x.uuid, sourceUuid: uuid })));
 
 		EventSender.send("play", { data: playData, softError });
 		EventSender.send("playing", allUuids); // No problem notifying multiple times for the same sound.
@@ -50,15 +69,15 @@ export default class AudioManager {
 
 	/** Stops a single instance of the specified Playable. */
 	stopInstance(uuid: string): void {
-		const instanceIndex = this.playingInstances.findIndex(i => i === uuid);
+		const instanceIndex = this.activeInstances.findIndex(i => i.soundUuid === uuid);
 		if (instanceIndex < 0) return; // Already stopped.
 
 		const soundboard = MS.instance.soundboardsCache.findSoundboardOf(uuid);
 		if (!soundboard) throw Error("Could not find soundboard of playable to stop.");
 		const tree = new UuidTree(soundboard);
-		const playingBefore = [...this.playingInstances];
+		const playingBefore = this.playingInstances;
 
-		this.playingInstances.splice(instanceIndex, 1);
+		this.activeInstances.splice(instanceIndex, 1);
 
 		this.notifyChanges(tree, tree, playingBefore, this.playingInstances);
 
@@ -83,11 +102,16 @@ export default class AudioManager {
 
 	/** Returns the number of instances of playable that are playing. */
 	getPlayingInstanceCount(uuid: string): number {
-		return this.playingInstances.filter(x => x == uuid).length;
+		return this.activeInstances.filter(x => x.soundUuid == uuid).length;
 	}
 
 	isAnyPlaying(): boolean {
-		return this.playingInstances.length > 0;
+		return this.activeInstances.length > 0;
+	}
+
+	/** Returns true when the specified base has active playing instances launched from it. */
+	private isSourceBusy(sourceUuid: string): boolean {
+		return this.activeInstances.some(x => x.sourceUuid === sourceUuid);
 	}
 
 	/** Sends the appropriate notifications to the renderer process when a playing playable is moved. */
@@ -99,7 +123,7 @@ export default class AudioManager {
 
 	private stopMultiple(uuids: Iterable<string>): void {
 		const tree = MS.instance.soundboardsCache.getGeneralTree();
-		const playingBefore = [...this.playingInstances];
+		const playingBefore = this.playingInstances;
 		for (const uuid of uuids) {
 			this.stopInstancesOf(uuid);
 		}
@@ -121,7 +145,7 @@ export default class AudioManager {
 
 	private stopAllInternal(): void {
 		const tree = MS.instance.soundboardsCache.getGeneralTree();
-		const playingBefore = [...this.playingInstances];
+		const playingBefore = this.playingInstances;
 		for (const playing of playingBefore) {
 			this.stopInstancesOf(playing);
 		}
@@ -130,12 +154,11 @@ export default class AudioManager {
 
 	/** Stops all instances of the specified Playable. */
 	private stopInstancesOf(playableUuid: string): void {
-		const instances = this.playingInstances.filter(x => x === playableUuid);
+		const instances = this.activeInstances.filter(x => x.soundUuid === playableUuid);
 		if (instances.length <= 0) return;
-		const instancesCopy = [...instances];
 
-		for (const instance of instancesCopy) {
-			this.playingInstances.splice(this.playingInstances.indexOf(instance), 1);
+		for (const instance of instances) {
+			this.activeInstances.splice(this.activeInstances.indexOf(instance), 1);
 		}
 
 		EventSender.send("stop", playableUuid);

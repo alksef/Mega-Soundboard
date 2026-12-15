@@ -1,5 +1,5 @@
 import { convertChildren } from "../../utils/utils";
-import { GroupMode, IGroupData } from "../../../shared/models/dataInterfaces";
+import { GroupBusyPolicy, GroupMode, IGroupData } from "../../../shared/models/dataInterfaces";
 import { tryGetValue } from "../../../shared/sharedUtils";
 import { BaseProperties } from "./baseProperties";
 import { IBase, IBaseChild, IBaseContainer, IDirectPlayableChild, JSONObject } from "./interfaces";
@@ -10,6 +10,7 @@ export class Group implements IBaseChild, IBaseContainer {
 	constructor(
 		baseProperties: BaseProperties,
 		public mode: GroupMode,
+		public busyPolicy: GroupBusyPolicy,
 		children: IBaseChild[],
 	) {
 		this.container = new Container(children, this);
@@ -20,6 +21,10 @@ export class Group implements IBaseChild, IBaseContainer {
 	}
 
 	private current = -1;
+
+	/** Remaining children of the current shuffle cycle. */
+	private shuffleOrder: IBaseChild[] = [];
+	private shuffleIndex = 0;
 
 	private readonly container: Container;
 	readonly parent?: IBaseContainer;
@@ -47,11 +52,13 @@ export class Group implements IBaseChild, IBaseContainer {
 	addChild(playable: IBaseChild, index?: number | undefined): void {
 		playable.parent = this;
 		this.container.addChild(playable, index);
+		this.resetShuffleCycle();
 	}
 
 	removeChild(playable: IBaseChild): void {
 		playable.parent = undefined;
 		this.container.removeChild(playable);
+		this.resetShuffleCycle();
 	}
 
 	contains(playable: IBaseChild): boolean {
@@ -64,6 +71,7 @@ export class Group implements IBaseChild, IBaseContainer {
 
 	sortChildren(): void {
 		this.container.sortChildren();
+		this.resetShuffleCycle();
 	}
 
 	getDirectPlayables(): IDirectPlayableChild[] {
@@ -83,8 +91,42 @@ export class Group implements IBaseChild, IBaseContainer {
 				break;
 			case "combine":
 				return playables.flatMap(p => p.getDirectPlayables());
+			case "shuffle":
+				return this.nextShuffleChild().getDirectPlayables();
 		}
 		return playables[index]!.getDirectPlayables();
+	}
+
+	/** Returns the next child of the current shuffle cycle, starting a new cycle when it is exhausted. */
+	private nextShuffleChild(): IBaseChild {
+		if (this.shuffleIndex >= this.shuffleOrder.length) {
+			const previousLast = this.shuffleOrder[this.shuffleOrder.length - 1];
+			const children = [...this.container.getChildren()];
+			// Fisher-Yates shuffle.
+			for (let i = children.length - 1; i > 0; i--) {
+				const j = Math.floor(Math.random() * (i + 1));
+				const temp = children[i]!;
+				children[i] = children[j]!;
+				children[j] = temp;
+			}
+			// Avoid an immediate repeat on the boundary between cycles.
+			if (children.length >= 2 && children[0] === previousLast) {
+				const swapIndex = 1 + Math.floor(Math.random() * (children.length - 1));
+				const first = children[0]!;
+				children[0] = children[swapIndex]!;
+				children[swapIndex] = first;
+			}
+			this.shuffleOrder = children;
+			this.shuffleIndex = 0;
+		}
+		const child = this.shuffleOrder[this.shuffleIndex]!;
+		this.shuffleIndex++;
+		return child;
+	}
+
+	private resetShuffleCycle(): void {
+		this.shuffleOrder = [];
+		this.shuffleIndex = 0;
 	}
 
 	getVolume(): number {
@@ -98,6 +140,7 @@ export class Group implements IBaseChild, IBaseContainer {
 			keys: this.keys,
 			playables: this.getChildren().map(x => x.getSavable()),
 			mode: this.mode,
+			busyPolicy: this.busyPolicy,
 		};
 	}
 
@@ -112,11 +155,15 @@ export class Group implements IBaseChild, IBaseContainer {
 	edit(data: IGroupData): void {
 		this.name = data.name;
 		this.volume = data.volume;
+		this.busyPolicy = data.busyPolicy;
 
 		this.keys.length = 0;
 		this.keys.push(...data.keys);
 
-		this.mode = data.mode;
+		if (data.mode !== this.mode) {
+			this.mode = data.mode;
+			this.resetShuffleCycle();
+		}
 	}
 
 	asData(): IGroupData {
@@ -124,6 +171,7 @@ export class Group implements IBaseChild, IBaseContainer {
 			uuid: this.uuid,
 			name: this.name,
 			mode: this.mode,
+			busyPolicy: this.busyPolicy,
 			keys: this.keys,
 			volume: this.volume,
 			isGroup: true,
@@ -131,11 +179,11 @@ export class Group implements IBaseChild, IBaseContainer {
 	}
 
 	static getWithName(name: string): Group {
-		return new Group(new BaseProperties(randomUUID(), name, 1, []), "random", []);
+		return new Group(new BaseProperties(randomUUID(), name, 1, []), "random", "app", []);
 	}
 
 	static fromData(data: IGroupData): Group {
-		return new Group(BaseProperties.fromData(data), data.mode, []);
+		return new Group(BaseProperties.fromData(data), data.mode, data.busyPolicy, []);
 	}
 
 	static convert(data: JSONObject): Group {
@@ -149,6 +197,10 @@ export class Group implements IBaseChild, IBaseContainer {
 		const res2 = tryGetValue(data, ["mode"], v => typeof v === "string");
 		if (res2) mode = res2 as GroupMode;
 
-		return new Group(info, mode, playables);
+		let busyPolicy: GroupBusyPolicy = "app";
+		const res3 = tryGetValue(data, ["busyPolicy"], v => v === "app" || v === "skipWhenPlaying");
+		if (res3) busyPolicy = res3 as GroupBusyPolicy;
+
+		return new Group(info, mode, busyPolicy, playables);
 	}
 }

@@ -13,9 +13,11 @@ export interface ISoundData extends IBaseData {
 	path: string;
 }
 
-export type GroupMode = "sequence" | "random" | "first" | "combine";
+export type GroupMode = "sequence" | "random" | "first" | "combine" | "shuffle";
+export type GroupBusyPolicy = "app" | "skipWhenPlaying";
 export interface IGroupData extends IBaseData {
-	mode: GroupMode
+	mode: GroupMode;
+	busyPolicy: GroupBusyPolicy;
 }
 
 export interface ISoundboardData extends IBaseData {

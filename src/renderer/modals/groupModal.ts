@@ -1,12 +1,13 @@
 import { Dropdown, KeyRecorder, Slider, TextField } from "../elements";
 import { Modal } from "../modals";
-import { GroupMode, IGroupData } from "../../shared/models/dataInterfaces";
+import { GroupBusyPolicy, GroupMode, IGroupData } from "../../shared/models/dataInterfaces";
 import { DropDownItem } from "../elements/dropdown";
 import Utils from "../util/utils";
 
 export default class GroupModal extends Modal {
 	private nameElement!: TextField;
 	private modeElement!: Dropdown;
+	private busyPolicyElement!: Dropdown;
 	private volumeElement!: Slider;
 	private keysElement!: KeyRecorder;
 	private okButton!: HTMLButtonElement;
@@ -44,6 +45,7 @@ export default class GroupModal extends Modal {
 	protected getContent(): HTMLElement[] {
 		this.nameElement = new TextField("Name");
 		this.modeElement = new Dropdown();
+		this.busyPolicyElement = new Dropdown();
 		this.volumeElement = new Slider(Utils.volumeLabelGenerator, 1);
 		this.volumeElement.step = 0.01;
 		this.keysElement = new KeyRecorder();
@@ -51,6 +53,7 @@ export default class GroupModal extends Modal {
 		return [
 			this.nameElement,
 			this.modeElement,
+			this.busyPolicyElement,
 			this.volumeElement,
 			Modal.getLabel("Play"),
 			this.keysElement,
@@ -80,10 +83,17 @@ export default class GroupModal extends Modal {
 			new DropDownItem("Sequence", "sequence" as GroupMode),
 			new DropDownItem("First", "first" as GroupMode),
 			new DropDownItem("Combine", "combine" as GroupMode),
+			new DropDownItem("Shuffle", "shuffle" as GroupMode),
+		);
+
+		this.busyPolicyElement.addItems(
+			new DropDownItem("Follow App", "app" as GroupBusyPolicy),
+			new DropDownItem("Skip When Playing", "skipWhenPlaying" as GroupBusyPolicy),
 		);
 
 		this.nameElement.value = this.loadedGroup.name;
 		this.modeElement.selectItemWithValue(this.loadedGroup.mode);
+		this.busyPolicyElement.selectItemWithValue(this.loadedGroup.busyPolicy);
 		this.volumeElement.value = this.loadedGroup.volume;
 		this.keysElement.keys = this.loadedGroup.keys;
 
@@ -107,6 +117,7 @@ export default class GroupModal extends Modal {
 
 		this.loadedGroup.name = this.nameElement.value;
 		this.loadedGroup.mode = this.modeElement.selectedItem?.value as GroupMode;
+		this.loadedGroup.busyPolicy = this.busyPolicyElement.selectedItem?.value as GroupBusyPolicy;
 		this.loadedGroup.volume = this.volumeElement.value;
 		this.loadedGroup.keys = this.keysElement.keys;
 
