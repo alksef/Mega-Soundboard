@@ -21,27 +21,36 @@ export default class SoundboardsCache {
 	): Promise<IBase & IContainer> {
 		const targetContainer = await this.getOrCreateContainer(destinationId);
 		if (!targetContainer) throw new Error("Destination container not found.");
-		const destinationPath = MS.instance.settingsCache.settings.soundsLocation;
-		const moveTasks: Promise<void>[] = [];
+		const destinationPath = MS.instance.settingsCache.settings.soundsLocation || MS.defaultSoundsPath;
 		let index = startIndex ?? targetContainer.getChildren().length + 1;
+
+		// Move the files first, so that the sounds only get added if all moves succeeded.
+		const moveTasks: Promise<void>[] = [];
+		const addedSounds: Sound[] = [];
 		for (const soundData of sounds) {
 			const sound = Sound.fromData(soundData);
-			targetContainer.addChild(sound, index);
-			if (move && destinationPath) {
+			if (move) {
 				const basename = path.basename(sound.path);
 				const soundDestination = path.join(destinationPath, basename);
-				moveTasks.push(this.moveSound(sound.path, soundDestination));
-				sound.path = soundDestination;
+				moveTasks.push(this.moveSound(sound.path, soundDestination).then(() => {
+					sound.path = soundDestination;
+				}));
 			}
+			addedSounds.push(sound);
+		}
+		await Promise.all(moveTasks);
+
+		for (const sound of addedSounds) {
+			targetContainer.addChild(sound, index);
 			EventSender.send("playablesAdded", {
 				parentUuid: targetContainer.getUuid(),
-				playables: [{ playable: soundData, isPlaying: false }],
+				playables: [{ playable: sound.asData(), isPlaying: false }],
 				index,
 			});
 			index += 1;
 		}
 
-		await Promise.all([...moveTasks, DataAccess.saveSoundboards(this.soundboards)]);
+		await DataAccess.saveSoundboards(this.soundboards);
 		return targetContainer;
 	}
 
@@ -309,7 +318,15 @@ export default class SoundboardsCache {
 	}
 
 	private async moveSound(currentPath: string, newPath: string): Promise<void> {
+		if (path.resolve(currentPath) === path.resolve(newPath)) return;
 		await fs.mkdir(path.dirname(newPath), { recursive: true });
-		await fs.rename(currentPath, newPath);
+		try {
+			await fs.rename(currentPath, newPath);
+		} catch (error) {
+			// rename cannot move a file across devices, fall back to copying and deleting instead.
+			if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+			await fs.copyFile(currentPath, newPath);
+			await fs.unlink(currentPath);
+		}
 	}
 }
