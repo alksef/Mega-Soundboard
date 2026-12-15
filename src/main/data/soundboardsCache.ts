@@ -26,6 +26,14 @@ function destinationKey(destinationPath: string): string {
 	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
+export class MoveImportError extends Error { }
+
+export class SaveSoundboardsError extends Error {
+	constructor(public readonly containerUuid: string, message: string) {
+		super(message);
+	}
+}
+
 export default class SoundboardsCache {
 	constructor(public readonly soundboards: Soundboard[]) { }
 
@@ -75,7 +83,7 @@ export default class SoundboardsCache {
 		if (failures.length > 0) EventSender.send("soundsAddFailed", failures);
 
 		// Nothing could be imported: the caller learns why, and nothing else has changed.
-		if (importedSounds.length === 0 && failures.length > 0) throw new Error(failures.join("\n"));
+		if (importedSounds.length === 0 && failures.length > 0) throw new MoveImportError(failures.join("\n"));
 
 		targetContainer ??= await this.getOrCreateContainer(destinationId);
 		if (!targetContainer) throw new Error("Destination container not found.");
@@ -95,8 +103,10 @@ export default class SoundboardsCache {
 		try {
 			await DataAccess.saveSoundboards(this.soundboards);
 		} catch (error) {
-			// eslint-disable-next-line preserve-caught-error
-			throw new Error(`Could not save soundboards: ${error instanceof Error ? error.message : String(error)}`);
+			throw new SaveSoundboardsError(
+				targetContainer.getUuid(),
+				error instanceof Error ? error.message : String(error),
+			);
 		}
 		return targetContainer;
 	}

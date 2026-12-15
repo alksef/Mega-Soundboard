@@ -138,29 +138,24 @@ export default class SoundModal extends Modal {
 		this.loadedSound.keys = this.keysElement.keys;
 
 		if (this.isNew) {
-			const notifyState = { moveFailureNotified: false };
-			const onMoveFailed = (): void => { notifyState.moveFailureNotified = true; };
-			window.events.soundsAddFailed.addHandler(onMoveFailed);
 			try {
 				if (this.pendingSaveRetry) {
 					await window.actions.saveSoundboards();
 					this.pendingSaveRetry = false;
 				} else {
-					this.parentUuid = await window.actions.addSounds(
+					const result = await window.actions.addSounds(
 						[this.loadedSound], this.parentUuid, this.moveElement.isOn, this.index);
+					if (result.status === "moveFailed") return;
+					this.parentUuid = result.containerUuid;
+					if (result.status === "saveFailed") {
+						this.pendingSaveRetry = true;
+						void new MessageModal("Could not save soundboards", result.error, true).open();
+						return;
+					}
 				}
 			} catch (error) {
-				if (notifyState.moveFailureNotified) return;
-				const message = Utils.getErrorMessage(error);
-				if (message.startsWith("Could not save soundboards:")) {
-					this.pendingSaveRetry = true;
-					void new MessageModal("Could not save soundboards", message, true).open();
-				} else {
-					void new MessageModal("Could not add sounds", message, true).open();
-				}
+				void new MessageModal("Could not add sounds", Utils.getErrorMessage(error), true).open();
 				return;
-			} finally {
-				window.events.soundsAddFailed.removeHandler(onMoveFailed);
 			}
 		} else {
 			window.actions.editPlayable(this.loadedSound);

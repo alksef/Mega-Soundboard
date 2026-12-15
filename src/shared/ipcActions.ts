@@ -1,4 +1,4 @@
-import { INameNode, IPlayableArgs, NonOptional, UpdaterState } from "./interfaces";
+import { IAddSoundsResult, INameNode, IPlayableArgs, NonOptional, UpdaterState } from "./interfaces";
 import { GroupMode, IBaseData, IGroupData, ISettingsData, ISoundData, ISoundboardData, OptionalSettings } from "./models/dataInterfaces";
 import { ActionName } from "./quickActions";
 
@@ -12,7 +12,7 @@ class ConcreteActions {
 	zoomGet: (() => Promise<number>) | null = null;
 	zoomReset: (() => void) | null = null;
 
-	addSounds: ((sounds: ISoundData[], destinationId: string | null, moveFile: boolean, startIndex?: number) => Promise<string>) | null = null;
+	addSounds: ((sounds: ISoundData[], destinationId: string | null, moveFile: boolean, startIndex?: number) => Promise<IAddSoundsResult>) | null = null;
 	saveSoundboards: (() => Promise<void>) | null = null;
 	editPlayable: ((data: IBaseData) => void) | null = null;
 	copyOrMovePlayable: ((uuid: string, destinationId: string | null, move: boolean, destinationIndex: number) => void) | null = null;

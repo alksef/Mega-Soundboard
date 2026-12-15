@@ -11,6 +11,7 @@ import EventSender from "./eventSender";
 import { actionBindings } from "./quickActionBindings";
 import Updater from "./updater";
 import { Soundboard } from "./data/models/soundboard";
+import { MoveImportError, SaveSoundboardsError } from "./data/soundboardsCache";
 import { Sound } from "./data/models/sound";
 import UuidTree from "./data/models/uuidTree";
 
@@ -71,8 +72,16 @@ const implementer: Actions = {
 	},
 
 	async addSounds(playables, destinationId, moveFile, startIndex) {
-		const sb = await MS.instance.soundboardsCache.addSounds(playables, destinationId, moveFile, startIndex);
-		return sb.getUuid();
+		try {
+			const sb = await MS.instance.soundboardsCache.addSounds(playables, destinationId, moveFile, startIndex);
+			return { status: "saved", containerUuid: sb.getUuid() };
+		} catch (error) {
+			if (error instanceof MoveImportError) return { status: "moveFailed" };
+			if (error instanceof SaveSoundboardsError) {
+				return { status: "saveFailed", containerUuid: error.containerUuid, error: error.message };
+			}
+			throw error;
+		}
 	},
 
 	async saveSoundboards() {

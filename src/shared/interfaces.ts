@@ -77,3 +77,8 @@ export interface IPlayArgs {
 	data: PlayData,
 	softError: boolean,
 }
+
+export type IAddSoundsResult =
+	| { status: "saved", containerUuid: string }
+	| { status: "moveFailed" }
+	| { status: "saveFailed", containerUuid: string, error: string };
